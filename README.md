@@ -132,7 +132,7 @@ Any other model, agent, or shell script can call `thcap` directly:
 | `thcap <cap> [opts]` | Hold CPU & GPU below target temperature (current unit, 55–95°C; default TTL `600s`) |
 | `thcap run [<cap>] [run opts] -- <cmd...>` | Wrap a command with a temperature cap (default `80°C`), auto TTL heartbeat, and auto-release on exit |
 | `thcap off [--json]` | Clear all active caps and return immediately to OS automatic control |
-| `thcap status [--json]` | Read live Fan RPM, CPU/GPU temperatures, and active caps (no `sudo`) |
+| `thcap` or `thcap status [--json]` | Read live Fan RPM, CPU/GPU temperatures, and active caps (no `sudo`) |
 | `thcap doctor [--json]` | Run platform backend, sensor, and fan write permission diagnostics |
 | `sudo thcap setup` / `uninstall` | Compile & install (or remove) `thermocap-smc` and `/etc/sudoers.d/thermocap-smc` |
 

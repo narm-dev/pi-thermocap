@@ -36,10 +36,12 @@ Usage:
   thcap <cap> [--ttl <sec>] [--reason <text>] [--owner-pid <pid>] [--json]
   thcap run [<cap>] [--ttl <sec>] [--cooldown <sec>] [--reason <text>] -- <command...>
   thcap off [--json]
-  thcap status [--json]
+  thcap [status] [--json]
   thcap doctor [--json]
+  thcap help
 
 Examples:
+  thcap
   thcap 80 --ttl 600 --reason "ollama qwen"
   thcap run 80 --cooldown 45 -- ollama run qwen2.5:32b
   thcap run -- cargo build --release
@@ -402,8 +404,17 @@ async function runWrappedCommand(flags, positionals, passthrough) {
 }
 
 async function main() {
-  const [subcmd, ...rest] = process.argv.slice(2);
-  if (!subcmd || subcmd === "help" || subcmd === "--help" || subcmd === "-h") {
+  const argv = process.argv.slice(2);
+  let [subcmd, ...rest] = argv;
+  if (!subcmd) {
+    subcmd = "status";
+    rest = [];
+  } else if (subcmd === "--json") {
+    subcmd = "status";
+    rest = argv;
+  }
+
+  if (subcmd === "help" || subcmd === "--help" || subcmd === "-h") {
     printHelp();
     process.exit(0);
   }

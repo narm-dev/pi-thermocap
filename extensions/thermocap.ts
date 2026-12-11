@@ -666,7 +666,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       `Commands:\n` +
       `  /thcap <${range}>  Set CPU/GPU temperature cap (e.g. /thcap ${sample})\n` +
       `  /thcap off       Turn off cap for this session (add --all for all workers)\n` +
-      `  /thcap status    Show live Fan RPM, CPU/GPU temps, and active cap\n` +
+      `  /thcap [status]  Show live Fan RPM, CPU/GPU temps, and active cap\n` +
       `  /thcap bar       Toggle status bar visibility (explicit: always | active | off)\n` +
       `  /thcap unit      Switch display unit (°C / °F)\n` +
       `  /thcap help      Show this command reference`

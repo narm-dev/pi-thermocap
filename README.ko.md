@@ -132,7 +132,7 @@ Pi 안의 모델이 `thermocap` 툴(`status`, `set`, `off`)을 직접 호출할 
 | `thcap <상한온도> [옵션]` | 목표 상한 온도 방어 (현재 단위 기준, 55~95°C; 기본 TTL `600초`) |
 | `thcap run [<상한온도>] [실행 옵션] -- <명령어...>` | 명령 실행 중 목표 온도 상한 방어 (생략 시 기본 `80°C`) + 종료 시 자동 해제 |
 | `thcap off [--json]` | 모든 활성 상한 해제 및 즉시 OS 자동 제어 복귀 |
-| `thcap status [--json]` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 조회 (읽기 전용, `sudo` 불필요) |
+| `thcap` 또는 `thcap status [--json]` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 조회 (읽기 전용, `sudo` 불필요) |
 | `thcap doctor [--json]` | 플랫폼 백엔드, 센서 접근, 팬 쓰기 권한 자가진단 |
 | `sudo thcap setup` / `uninstall` | `thermocap-smc` 컴파일·설치 (또는 제거) 및 `/etc/sudoers.d/thermocap-smc` 관리 |
 
