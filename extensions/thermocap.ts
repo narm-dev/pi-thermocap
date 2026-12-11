@@ -101,7 +101,7 @@ function formatFooterText(
   const gpu = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
   const icon = avgRpm > 0 ? FAN_SPIN_FRAMES[spinTick % FAN_SPIN_FRAMES.length] : "○";
 
-  return `${icon} ${avgRpm}rpm · CPU ${cpu} · GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName)}`;
+  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName)}`;
 }
 
 function shortLeaseLabel(id: string): string {
