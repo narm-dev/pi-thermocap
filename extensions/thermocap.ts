@@ -108,24 +108,15 @@ function formatFanBar(status: any, width = FAN_BAR_WIDTH): string {
   return "▓".repeat(filled) + "░".repeat(width - filled);
 }
 
-function formatCompactTempNum(celsius: unknown, unit = "C"): string {
-  if (typeof celsius !== "number" || !Number.isFinite(celsius)) return "--";
-  const isF = String(unit || "C").toUpperCase() === "F";
-  const val = isF ? (celsius * 9) / 5 + 32 : celsius;
-  return String(Math.round(val));
-}
-
 function formatCompactCapLabel(
   policyName: string | null,
   defaultCapC: number,
   tempUnit: string
 ): string {
   if (policyName) {
-    const m = policyName.match(/^(?:<=|≤)(\d+)/);
-    if (m) return `≤${m[1]}`;
-    return policyName;
+    return policyName.replace(/^<=/, "≤");
   }
-  return `≤${formatCompactTempNum(defaultCapC, tempUnit)}`;
+  return `≤${formatTemp(defaultCapC, tempUnit, 0)}`;
 }
 
 function formatModeBadge(
@@ -157,10 +148,10 @@ function formatFooterText(
   const avgRpm = getAvgRpm(status);
   const icon = avgRpm > 0 ? BRAILLE_SPIN_FRAMES[spinTick % BRAILLE_SPIN_FRAMES.length] : "◦";
   const bar = formatFanBar(status);
-  const cpuNum = formatCompactTempNum(status.thermal?.cpuTempC, tempUnit);
-  const gpuWithUnit = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
+  const cpu = formatTemp(status.thermal?.cpuTempC, tempUnit, 0);
+  const gpu = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
 
-  return `${icon} ${bar} CPU ${cpuNum} | GPU ${gpuWithUnit} ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
+  return `${icon} ${bar} CPU ${cpu} | GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
 }
 
 function shortLeaseLabel(id: string): string {
