@@ -16,7 +16,7 @@ Built for local LLM serving (`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash
 - **Apple Silicon M1–M6 (`Ftst` unlock)**: tested on MacBook Pro M4 Pro (`Mac16,7`), waking cleanly from 0 RPM `system` mode (Mode 3) and restoring native macOS control on exit/`auto`.
 - **`exelban/stats`-aligned CPU & GPU temperatures**: auto-detects Apple Silicon generation (M1–M6) and reads matching per-core CPU & GPU averages every 1 second.
 - **Native `pi --thermocap` CLI flag**: outer orchestrators (Claude Code, Codex, scripts) can pass a per-session temperature cap or thermal curve (`--thermocap 80`, `--thermocap llm-serve`, `--thermocap off`, or JSON) directly to `pi` without wrapping `pi` or polluting `--mode json` stdout.
-- **Pi TUI live status bar**: `◦ 0rpm | CPU 42°C · GPU 44°C | auto ≤80°C` (Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧` + live RPM, `auto` vs active `%` + target cap, `°C`/`°F`), toggleable with `/thcap bar`.
+- **Pi TUI live status bar**: `◦ 0rpm | CPU 42°C·GPU 44°C | auto ≤80°C` (Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧` + live RPM, `auto` vs active `%` + target cap, `°C`/`°F`), toggleable with `/thcap bar`.
 - **2-layer hardware thermal safety guardrails**: refuses to starve cooling at high temperatures (`>= 80°C` min 70%, `>= 90°C` / peak `>= 98°C` forced 100%), plus automatic rollback on write failures.
 - **Multi-agent lease arbitration & crash-safe watchdog**: multiple concurrent agents/terminals share thermal cap leases safely via atomic lockfiles (`~/Library/Caches/thermocap/state.json`), and crashed/exited sessions revert cleanly to `auto`.
 - **Coexists with `exelban/stats`**: keep Stats running for menu-bar monitoring (disable Fan Control inside Stats settings).
@@ -113,10 +113,10 @@ The Pi footer stays visible by default (toggle on/off with `/thcap bar`) so you 
 
 | Status bar | Meaning |
 |---|---|
-| `◦ 0rpm \| CPU 42°C · GPU 44°C \| auto ≤80°C` | Fans stopped (`◦`), macOS `auto`, watching `≤80°C` cap |
-| `⠋ 1400rpm \| CPU 47°C · GPU 50°C \| auto ≤80°C` | Fans spinning (smooth Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧`) under macOS `auto` — Thermocap is not intervening |
-| `⠸ 3200rpm \| CPU 76°C · GPU 79°C \| 60% ≤80°C` | Thermocap actively cooling at `60%` to hold the `≤80°C` cap |
-| `◦ 0rpm \| CPU 42°C · GPU 44°C \| off` | Session cap disabled (`/thcap off`) |
+| `◦ 0rpm \| CPU 42°C·GPU 44°C \| auto ≤80°C` | Fans stopped (`◦`), macOS `auto`, watching `≤80°C` cap |
+| `⠋ 1400rpm \| CPU 47°C·GPU 50°C \| auto ≤80°C` | Fans spinning (smooth Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧`) under macOS `auto` — Thermocap is not intervening |
+| `⠸ 3200rpm \| CPU 76°C·GPU 79°C \| 60% ≤80°C` | Thermocap actively cooling at `60%` to hold the `≤80°C` cap |
+| `◦ 0rpm \| CPU 42°C·GPU 44°C \| off` | Session cap disabled (`/thcap off`) |
 
 ### LLM Tool (`thermocap`)
 Models running inside Pi can call `thermocap` with actions: `status`, `set` (`cap` or `policy`), `off` (session-scoped, multi-worker safe; disable via `"aiControl": false` in `~/.pi/agent/thermocap.json`).
