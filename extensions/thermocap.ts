@@ -31,6 +31,12 @@ interface PiContext {
   ui?: PiUI;
 }
 
+interface AutocompleteItem {
+  value: string;
+  label: string;
+  description?: string;
+}
+
 interface PiExtensionAPI {
   registerFlag?: (
     name: string,
@@ -57,6 +63,7 @@ interface PiExtensionAPI {
     name: string,
     cmd: {
       description: string;
+      getArgumentCompletions?: (prefix: string) => AutocompleteItem[] | null;
       handler: (args: string, ctx?: PiContext) => Promise<void> | void;
     }
   ) => void;
@@ -570,9 +577,85 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
   // ---------------------------------------------------------------------------
   // 3. Slash Command (`/thcap`)
   // ---------------------------------------------------------------------------
+  function formatCommandGuide(): string {
+    const isF = String(config.tempUnit || "C").toUpperCase() === "F";
+    const range = isF ? "131-203" : "55-95";
+    const sample = isF ? "176" : "80";
+    return (
+      `Commands:\n` +
+      `  /thcap <${range}>  Set CPU/GPU temperature cap (e.g. /thcap ${sample})\n` +
+      `  /thcap off       Turn off cap for this session (add --all for all workers)\n` +
+      `  /thcap status    Show live Fan RPM, CPU/GPU temps, and active cap\n` +
+      `  /thcap bar       Toggle bottom status bar on/off\n` +
+      `  /thcap unit      Switch display unit (°C / °F)\n` +
+      `  /thcap help      Show this command reference`
+    );
+  }
+
   pi.registerCommand("thcap", {
     description:
-      "Keep CPU/GPU below a target temperature (auto fan control): /thcap <55-95> | off | status | bar | unit",
+      "Keep CPU/GPU below a target temperature (auto fan control): /thcap <55-95> | off | status | bar | unit | help",
+    getArgumentCompletions: (prefix: string): AutocompleteItem[] | null => {
+      const isF = String(config.tempUnit || "C").toUpperCase() === "F";
+      const trimmedLeft = (prefix || "").trimStart();
+      const lower = trimmedLeft.toLowerCase();
+
+      if (lower.startsWith("bar ")) {
+        const subPrefix = lower.slice(4).trim();
+        const opts: AutocompleteItem[] = [
+          { value: "bar on", label: "bar on", description: "Show bottom status bar" },
+          { value: "bar off", label: "bar off", description: "Hide bottom status bar" },
+        ];
+        const matched = opts.filter((o) => o.value.slice(4).startsWith(subPrefix));
+        return matched.length > 0 ? matched : null;
+      }
+
+      if (lower.startsWith("unit ")) {
+        const subPrefix = lower.slice(5).trim();
+        const opts: AutocompleteItem[] = [
+          { value: "unit c", label: "unit c", description: "Display temperatures in Celsius (°C)" },
+          { value: "unit f", label: "unit f", description: "Display temperatures in Fahrenheit (°F)" },
+        ];
+        const matched = opts.filter((o) => o.value.slice(5).startsWith(subPrefix));
+        return matched.length > 0 ? matched : null;
+      }
+
+      if (lower.startsWith("off ")) {
+        const subPrefix = lower.slice(4).trim();
+        const opts: AutocompleteItem[] = [
+          {
+            value: "off --all",
+            label: "off --all",
+            description: "Clear all workers' caps and restore OS auto control",
+          },
+        ];
+        const matched = opts.filter((o) => o.value.slice(4).startsWith(subPrefix));
+        return matched.length > 0 ? matched : null;
+      }
+
+      const items: AutocompleteItem[] = isF
+        ? [
+            { value: "176", label: "176", description: "Set balanced temperature cap (176°F / 80°C)" },
+            { value: "167", label: "167", description: "Set cooler cap for sustained LLM serving (167°F / 75°C)" },
+            { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
+            { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
+            { value: "bar", label: "bar", description: "Toggle bottom status bar on/off" },
+            { value: "unit", label: "unit", description: "Switch temperature unit (°C / °F)" },
+            { value: "help", label: "help", description: "Show per-argument usage guide" },
+          ]
+        : [
+            { value: "80", label: "80", description: "Set balanced temperature cap (55-95°C, default 80°C)" },
+            { value: "75", label: "75", description: "Set cooler cap for sustained LLM serving (75°C)" },
+            { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
+            { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
+            { value: "bar", label: "bar", description: "Toggle bottom status bar on/off" },
+            { value: "unit", label: "unit", description: "Switch temperature unit (°C / °F)" },
+            { value: "help", label: "help", description: "Show per-argument usage guide" },
+          ];
+
+      const matched = items.filter((item) => item.value.toLowerCase().startsWith(lower));
+      return matched.length > 0 ? matched : null;
+    },
     handler: async (rawArgs, ctx) => {
       if (ctx) ensurePolling(ctx);
       const tokens = (rawArgs || "").trim().split(/\s+/).filter(Boolean);
@@ -585,6 +668,11 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
           console.log(msg);
         }
       };
+
+      if (sub === "help" || sub === "-h" || sub === "--help") {
+        notify(`[thermocap] Keep CPU/GPU below a target temperature.\n${formatCommandGuide()}`);
+        return;
+      }
 
       if (sub === "setup") {
         const installPath = path.join(PACKAGE_ROOT, "install.sh");
@@ -728,7 +816,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
         return;
       }
 
-      notify("Usage: /thcap [80 | off | status | bar | unit]", "warning");
+      notify(`[thermocap] Unknown option '${sub}'.\n${formatCommandGuide()}`, "warning");
     },
   });
 

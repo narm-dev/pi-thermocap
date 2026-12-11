@@ -105,6 +105,7 @@ pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}
 | `/thcap off` (`--all`) | 현재 세션 상한 끄기 (멀티 워커 안전; `--all`은 전체 워커 초기화) |
 | `/thcap bar` (`on` \| `off`) | 하단 상태바(`○`/`✽`) 토글 (설정 저장) |
 | `/thcap unit` (`c` \| `f`) | 섭씨(`°C`) / 화씨(`°F`) 표시 전환 (설정 저장) |
+| `/thcap help` | 인자별 사용법 안내 출력 |
 
 ### LLM 툴 (`thermocap`)
 Pi 안의 모델이 `thermocap` 툴(`status`, `set`, `off`)을 직접 호출할 수 있습니다 (`off`는 자기 세션만 안전하게 해제, `~/.pi/agent/thermocap.json`의 `"aiControl": false`로 차단 가능).

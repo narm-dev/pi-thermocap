@@ -105,6 +105,7 @@ Every temperature cap and built-in policy uses one unified smooth linear curve (
 | `/thcap off` (`--all`) | Turn off this session's cap (multi-worker safe; `--all` clears all workers) |
 | `/thcap bar` (`on` \| `off`) | Toggle bottom status bar (`○`/`✽`) on/off (saved) |
 | `/thcap unit` (`c` \| `f`) | Toggle Celsius (`°C`) / Fahrenheit (`°F`) display (saved) |
+| `/thcap help` | Show per-argument command reference |
 
 ### LLM Tool (`thermocap`)
 Models running inside Pi can call `thermocap` with actions: `status`, `set` (`cap` or `policy`), `off` (session-scoped, multi-worker safe; disable via `"aiControl": false` in `~/.pi/agent/thermocap.json`).
