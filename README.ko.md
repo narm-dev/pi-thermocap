@@ -16,7 +16,7 @@
 - **Apple Silicon M1~M6 (`Ftst` 언락)**: M4 Pro(`Mac16,7`) 실기기 검증 완료 — 0 RPM `system` 모드(Mode 3) 해제 및 종료/`auto` 시 macOS 기본 제어 복구.
 - **`exelban/stats`와 동일한 CPU / GPU 온도**: 칩 세대(M1~M6)를 자동 감지해 `Stats`와 동일한 코어 평균 온도 및 **1초 갱신 주기**로 동작합니다.
 - **Pi 네이티브 `--thermocap` 플래그**: 클로드(Claude Code)·Codex 같은 바깥 LLM이 `pi`를 호출할 때 글로벌 설정을 건드리지 않고 세션 한정 목표 온도·정책(`--thermocap 80`, `--thermocap llm-serve`, `--thermocap off`, JSON)을 바로 넘길 수 있습니다.
-- **Pi 하단 상태바**: `◦ ░░░░░ CPU 42°C | GPU 44°C (auto ≤80°C)` (브레일 스피너 `⠋⠙⠹⠸⠼⠴⠦⠧` + 5칸 팬 속도 막대 `▓▓▓░░`, `auto` vs 개입 `%` + 상한 표시; 기본은 상한 ON일 때만 표시, `/thcap bar`로 항상 표시 토글).
+- **Pi 하단 상태바**: `◦ 0rpm · CPU 42°C | GPU 44°C (auto ≤80°C)` (브레일 스피너 `⠋⠙⠹⠸⠼⠴⠦⠧` + 실시간 RPM, `auto` vs 개입 `%` + 상한 표시; 기본은 상한 ON일 때만 표시, `/thcap bar`로 항상 표시 토글).
 - **2중 하드웨어 고열 안전장치**: 고온에서 냉각이 부족해지는 사고를 원천 차단(`80°C↑→최소 70%`, `90°C↑/피크 98°C↑→강제 100%`)하고, 쓰기 실패 시 즉시 `auto`로 롤백합니다.
 - **다중 에이전트 리스 중재 & 크래시 안전 워치독**: 여러 모델·터미널이 동시에 써도 원자적 파일 락(`~/Library/Caches/thermocap/state.json`)으로 안전하게 공유되며, Pi 종료·강제 종료 시 자동으로 `auto` 복귀합니다.
 - **Stats 앱 공존**: `exelban/stats`는 메뉴바 모니터링 전용으로 그대로 함께 사용할 수 있습니다 (Stats 설정에서 Fan Control만 비활성화).
@@ -113,10 +113,10 @@ pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}
 
 | 상태바 표시 | 의미 |
 |---|---|
-| `◦ ░░░░░ CPU 42°C \| GPU 44°C (auto ≤80°C)` | 팬 정지(`◦`), OS 자동 제어, `≤80°C` 상한 대기 중 |
-| `⠋ ▓░░░░ CPU 47°C \| GPU 50°C (auto ≤80°C)` | macOS 자체 판단으로 팬 회전 중(브레일 스피너 + 5칸 막대), thermocap 개입 없음 |
-| `⠸ ▓▓▓░░ CPU 76°C \| GPU 79°C (60% ≤80°C)` | thermocap이 `≤80°C` 상한 방어를 위해 `60%`로 능동 냉각 중 |
-| `◦ ░░░░░ CPU 42°C \| GPU 44°C (off)` | 세션 상한 해제됨 (`/thcap bar`가 `always`일 때만 표시) |
+| `◦ 0rpm · CPU 42°C \| GPU 44°C (auto ≤80°C)` | 팬 정지(`◦`), OS 자동 제어, `≤80°C` 상한 대기 중 |
+| `⠋ 1400rpm · CPU 47°C \| GPU 50°C (auto ≤80°C)` | macOS 자체 판단으로 팬 회전 중(브레일 스피너 `⠋⠙⠹⠸⠼⠴⠦⠧`), thermocap 개입 없음 |
+| `⠸ 3200rpm · CPU 76°C \| GPU 79°C (60% ≤80°C)` | thermocap이 `≤80°C` 상한 방어를 위해 `60%`로 능동 냉각 중 |
+| `◦ 0rpm · CPU 42°C \| GPU 44°C (off)` | 세션 상한 해제됨 (`/thcap bar`가 `always`일 때만 표시) |
 
 ### LLM 툴 (`thermocap`)
 Pi 안의 모델이 `thermocap` 툴(`status`, `set`, `off`)을 직접 호출할 수 있습니다 (`off`는 자기 세션만 안전하게 해제, `~/.pi/agent/thermocap.json`의 `"aiControl": false`로 차단 가능).

@@ -84,28 +84,11 @@ function resolveCtx(onUpdateOrCtx: unknown, maybeCtx?: PiContext): PiContext | u
 }
 
 const BRAILLE_SPIN_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"];
-const FAN_BAR_WIDTH = 5;
 
 function getAvgRpm(status: any): number {
   const fans = status?.fans || [];
   if (fans.length === 0) return 0;
   return Math.round(fans.reduce((acc: number, f: any) => acc + (f.currentRpm || 0), 0) / fans.length);
-}
-
-function formatFanBar(status: any, width = FAN_BAR_WIDTH): string {
-  const fans = status?.fans || [];
-  const avgRpm = getAvgRpm(status);
-  if (fans.length === 0 || avgRpm <= 0) {
-    return "░".repeat(width);
-  }
-  const maxRpms = fans.map((f: any) => Number(f.maxRpm || 0)).filter((v: number) => v > 0);
-  const avgMaxRpm =
-    maxRpms.length > 0
-      ? maxRpms.reduce((acc: number, v: number) => acc + v, 0) / maxRpms.length
-      : 5500;
-  const ratio = Math.max(0, Math.min(1, avgRpm / avgMaxRpm));
-  const filled = Math.max(1, Math.min(width, Math.round(ratio * width)));
-  return "▓".repeat(filled) + "░".repeat(width - filled);
 }
 
 function formatCompactCapLabel(
@@ -147,11 +130,10 @@ function formatFooterText(
   }
   const avgRpm = getAvgRpm(status);
   const icon = avgRpm > 0 ? BRAILLE_SPIN_FRAMES[spinTick % BRAILLE_SPIN_FRAMES.length] : "◦";
-  const bar = formatFanBar(status);
   const cpu = formatTemp(status.thermal?.cpuTempC, tempUnit, 0);
   const gpu = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
 
-  return `${icon} ${bar} CPU ${cpu} | GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
+  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
 }
 
 function shortLeaseLabel(id: string): string {
