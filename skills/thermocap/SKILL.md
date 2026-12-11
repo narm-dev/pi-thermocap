@@ -1,6 +1,6 @@
 ---
 name: thermocap
-description: Keep CPU/GPU temperatures below a target cap during heavy LLM serving, builds, tests, or Docker jobs using `thermocap` (tool in Pi), `thcap` CLI, or `pi --thermocap`.
+description: Use when the Mac runs hot or throttles, before long heavy workloads (local LLM, training, encoding), or when asked to cap/check CPU/GPU temps via thermocap/thcap — keeps temps under a cap via fan control.
 ---
 
 # Thermocap — CPU/GPU Thermal Cap (`thcap` / `pi --thermocap`)
