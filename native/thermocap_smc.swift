@@ -509,12 +509,6 @@ func computeThermalSafetyFloor(thermal: ThermalSummary) -> (minPercent: Int, rea
             String(format: "Thermal safety floor: %.1f°C >= 80°C -> minimum 70%%", avgHot)
         )
     }
-    if avgHot >= 70.0 {
-        return (
-            40,
-            String(format: "Thermal safety floor: %.1f°C >= 70°C -> minimum 40%%", avgHot)
-        )
-    }
     return (0, nil)
 }
 

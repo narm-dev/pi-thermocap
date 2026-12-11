@@ -10,14 +10,14 @@ Built for local LLM serving (`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash
 
 ## Features
 
-- **Focused purely on temperature caps**: no manual fan percentages or RPM tweaking — just pass your target temperature (`thcap 80`, `thcap run 80 -- ...`, `pi --thermocap 80`, `/thcap 80`) and Thermocap ramps cooling smoothly (`T-6°C→45%`, `T-3°C→70%`, `T→100%`) and reverts to OS `auto` once cooled.
+- **Focused purely on temperature caps**: no manual fan percentages or RPM tweaking — just pass your target temperature (`thcap 80`, `thcap run 80 -- ...`, `pi --thermocap 80`, `/thcap 80`) and Thermocap smoothly glides cooling (`T-8°C→20%` to `T→100%` in 5% increments, with EMA spike filtering & ramp-down hold) and reverts to OS `auto` once cooled.
 - **Zero background daemons, zero runtime dependencies**: on macOS, compiles a ~170 KB native Swift AppleSMC helper (`/Library/PrivilegedHelperTools/thermocap-smc`) locally using built-in `swiftc` + `IOKit`.
 - **Pluggable hardware backend architecture**: OS-agnostic core (`lib/thermocap-core.mjs`) separated from platform drivers (`lib/backends/darwin-smc.mjs`), ready for future Linux (`hwmon`) and Windows (`NVML` / bridge) backends.
 - **Apple Silicon M1–M6 (`Ftst` unlock)**: tested on MacBook Pro M4 Pro (`Mac16,7`), waking cleanly from 0 RPM `system` mode (Mode 3) and restoring native macOS control on exit/`auto`.
 - **`exelban/stats`-aligned CPU & GPU temperatures**: auto-detects Apple Silicon generation (M1–M6) and reads matching per-core CPU & GPU averages every 1 second.
 - **Native `pi --thermocap` CLI flag**: outer orchestrators (Claude Code, Codex, scripts) can pass a per-session temperature cap or thermal curve (`--thermocap 80`, `--thermocap llm-serve`, `--thermocap off`, or JSON) directly to `pi` without wrapping `pi` or polluting `--mode json` stdout.
 - **Pi TUI live status bar**: `○ 0rpm · CPU 42°C · GPU 44°C (auto)` (`○` when stopped, rotating `✽`/`❖` when spinning, `°C` or `°F`), toggleable with `/thcap bar`.
-- **2-layer hardware thermal safety guardrails**: refuses to starve cooling at high temperatures (`>= 70°C` min 40%, `>= 80°C` min 70%, `>= 90°C` / peak `>= 98°C` forced 100%), plus automatic rollback on write failures.
+- **2-layer hardware thermal safety guardrails**: refuses to starve cooling at high temperatures (`>= 80°C` min 70%, `>= 90°C` / peak `>= 98°C` forced 100%), plus automatic rollback on write failures.
 - **Multi-agent lease arbitration & crash-safe watchdog**: multiple concurrent agents/terminals share thermal cap leases safely via atomic lockfiles (`~/Library/Caches/thermocap/state.json`), and crashed/exited sessions revert cleanly to `auto`.
 - **Coexists with `exelban/stats`**: keep Stats running for menu-bar monitoring (disable Fan Control inside Stats settings).
 
@@ -83,15 +83,15 @@ When `pi` exits, all leases owned by that session are released immediately (rest
 
 ### Target Temperature Caps & Built-in Thermal Policies
 
-Every temperature cap and built-in policy follows one unified 3-stage ramp rule (`T-6°C→45%`, `T-3°C→70%`, `T→100%`) for both CPU and GPU:
+Every temperature cap and built-in policy uses one unified smooth linear curve (`T-8°C→20%` → `T-4°C→60%` → `T→100%`, quantized in 5% increments with EMA spike filtering, 5°C hysteresis, `+10%/3s` ramp-up, `-5%/8s` ramp-down, and `15s` turn-off hold):
 
-| `--thermocap` / `/thcap` value | Target cap | Ramp curve (CPU & GPU) | Auto-revert |
+| `--thermocap` / `/thcap` value | Target cap | Smooth ramp curve (CPU & GPU) | Auto-revert |
 |---|---|---|---|
-| `<T>` (55–95°C / 131–203°F) | `≤ T` | `T-6°C→45%`, `T-3°C→70%`, `T→100%` | `min(48°C, T-9°C)` |
-| `silent` (`quiet`) | `≤ 90°C` | `84°C→45%`, `87°C→70%`, `90°C→100%` (`autoHook` off) | ≤ 50°C |
-| `balanced` (default) | `≤ 80°C` | `74°C→45%`, `77°C→70%`, `80°C→100%` | ≤ 48°C |
-| `llm-serve` (`llm`) | `≤ 75°C` | `69°C→45%`, `72°C→70%`, `75°C→100%` | ≤ 48°C |
-| `max-cool` (`max`) | `≤ 65°C` | `59°C→45%`, `62°C→70%`, `65°C→100%` | ≤ 48°C |
+| `<T>` (55–95°C / 131–203°F) | `≤ T` | `T-8°C→20%`, `T-4°C→60%`, `T→100%` | `min(48°C, T-10°C)` |
+| `silent` (`quiet`) | `≤ 90°C` | `82°C→20%`, `86°C→60%`, `90°C→100%` (`autoHook` off) | ≤ 50°C |
+| `balanced` (default) | `≤ 80°C` | `72°C→20%`, `76°C→60%`, `80°C→100%` | ≤ 48°C |
+| `llm-serve` (`llm`) | `≤ 75°C` | `67°C→20%`, `71°C→60%`, `75°C→100%` | ≤ 48°C |
+| `max-cool` (`max`) | `≤ 65°C` | `57°C→20%`, `61°C→60%`, `65°C→100%` | ≤ 48°C |
 | `off` | OFF | OFF (session control disabled) | — |
 
 *Cooling activates when **either** CPU or GPU crosses a threshold (`OR`), stays completely silent when below the curve, and auto-reverts only when **both** CPU and GPU cool down (`AND`).*
@@ -140,7 +140,7 @@ thcap run 80 --cooldown 45 -- ollama run qwen2.5:32b
 # 2) Wrap a heavy build with the default 80°C cap
 thcap run -- cargo build --release
 
-# 3) Standalone temperature cap (stays silent until 74°C -> 45% -> 70% -> 100%, auto-expires after TTL)
+# 3) Standalone temperature cap (stays silent until 72°C -> smooth 20%..100%, auto-expires after TTL)
 thcap 80 --ttl 600 --reason "mlx_lm"
 
 # 4) Live Fan RPM + CPU/GPU temperatures as JSON (read-only, no sudo)
@@ -174,16 +174,18 @@ Example `~/.pi/agent/thermocap.json`:
   "defaultTtlSec": 600,
   "thermalAuto": {
     "enabled": true,
-    "hysteresisC": 3,
+    "smooth": true,
+    "stepPercent": 5,
+    "hysteresisC": 5,
     "autoRevertBelowC": 48,
     "gpuSteps": [
-      { "tempC": 74, "percent": 45 },
-      { "tempC": 77, "percent": 70 },
+      { "tempC": 72, "percent": 20 },
+      { "tempC": 76, "percent": 60 },
       { "tempC": 80, "percent": 100 }
     ],
     "cpuSteps": [
-      { "tempC": 74, "percent": 45 },
-      { "tempC": 77, "percent": 70 },
+      { "tempC": 72, "percent": 20 },
+      { "tempC": 76, "percent": 60 },
       { "tempC": 80, "percent": 100 }
     ]
   }
@@ -215,7 +217,7 @@ Planned:
 ## Safety & Security
 
 ### Hardware Thermal Guardrails (2 Layers)
-1. **Native SMC write floor (`thermocap-smc`)**: every write checks live temperatures and enforces a minimum floor (`>= 70°C` → min `40%`, `>= 80°C` → min `70%`, `>= 90°C` or peak `>= 98°C` → forced `100%`). Any `writeRPM` error immediately rolls back to `auto`.
+1. **Native SMC write floor (`thermocap-smc`)**: every write checks live temperatures and enforces a minimum floor (`>= 80°C` → min `70%`, `>= 90°C` or peak `>= 98°C` → forced `100%`). Any `writeRPM` error immediately rolls back to `auto`.
 2. **Runtime monitor (`thermocap.ts` + `thcap _watchdog`)**: continuously watches active leases (even if `thermalAuto` is off) and bumps cooling if temperatures climb past `80°C` / `90°C`.
 
 ### Privilege Model (macOS)

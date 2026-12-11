@@ -7,8 +7,8 @@ import {
   POLICY_PRESETS,
   applyThermocapSpecToConfig,
   computeEmergencySafetyFloor,
+  createThermalController,
   evaluateTempLeases,
-  evaluateThermalTarget,
   forceAuto,
   formatTemp,
   getDefaultConfigFile,
@@ -136,6 +136,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
   let pollInFlight = false;
   let spinTick = 0;
   let currentThermalPercent = 0;
+  const thermalController = createThermalController({ alpha: 0.25 });
   let sessionFlagApplied = false;
   let activePolicyName: string | null = null;
   let activeParsedSpec: any | null = null;
@@ -176,10 +177,15 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
 
     if (parsed?.kind === "off") {
       currentThermalPercent = 0;
+      thermalController.reset();
       releaseFan({ ownerPid: process.pid, cooldownSec: 0 });
       ctx?.ui?.notify?.(`[thermocap] Session thermal cap: OFF (${source})`, "info");
       return { ok: true, label: "off" };
     }
+
+    // Reset debounce timers on explicit policy change so new cap responds cleanly
+    thermalController.reset();
+    thermalController.syncCurrentPercent(currentThermalPercent);
 
     const unit = config.tempUnit || "C";
     const fmtSteps = (steps: any[] = []) =>
@@ -285,6 +291,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       isCooledBelowThreshold(status.thermal, config.thermalAuto)
     ) {
       currentThermalPercent = 0;
+      thermalController.reset();
       const res = releaseFan({ ownerPid: process.pid, cooldownSec: 0 });
       if (res.ok) {
         const targetCtx = ctx || latestCtx;
@@ -301,10 +308,10 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     }
 
     if (!config.thermalAuto?.enabled) return;
-    const desired = evaluateThermalTarget(
+    const { nextPercent: desired } = thermalController.step(
       status.thermal,
       config.thermalAuto,
-      currentThermalPercent
+      Date.now()
     );
     if (desired > 0) {
       const ttlSec = Math.max(30, (config.pollIntervalSec || 1) * 15);
@@ -392,6 +399,8 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     baseConfig = loadConfig();
     activePolicyName = null;
     activeParsedSpec = null;
+    currentThermalPercent = 0;
+    thermalController.reset();
     rebuildEffectiveConfig();
     sessionFlagApplied = false;
     initSessionFlagIfNeeded(ctx);
@@ -653,6 +662,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
           saveConfig(baseConfig, filePath);
           rebuildEffectiveConfig();
           currentThermalPercent = 0;
+          thermalController.reset();
           forceAuto();
           restartPolling(ctx);
           notify(`[thermocap] Reset config to defaults (${filePath}) & restored auto.`);
@@ -711,6 +721,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
             releaseFan({ leaseId: THERMAL_LEASE_ID, cooldownSec: 0 });
             currentThermalPercent = 0;
           }
+          if (!nextVal) thermalController.reset();
         }
         if (sub === "ai") baseConfig.aiControl = nextVal;
         saveConfig(baseConfig);
@@ -746,6 +757,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
         const clearAll = tokens.includes("--all") || tokens.includes("all");
         if (clearAll) {
           currentThermalPercent = 0;
+          thermalController.reset();
           activePolicyName = null;
           activeParsedSpec = null;
           baseConfig = loadConfig();
@@ -824,6 +836,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     stopPolling();
     activeToolLeases.clear();
     currentThermalPercent = 0;
+    thermalController.reset();
     activePolicyName = null;
     activeParsedSpec = null;
     try {
