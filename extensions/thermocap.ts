@@ -112,7 +112,7 @@ function formatModeBadge(
     return "off";
   }
   const capLabel = formatCompactCapLabel(policyName, defaultCapC, tempUnit);
-  const stateLabel = effectiveTarget && effectiveTarget !== "auto" ? effectiveTarget : "auto";
+  const stateLabel = effectiveTarget && effectiveTarget !== "auto" ? "cap" : "auto";
   return `${stateLabel} ${capLabel}`;
 }
 

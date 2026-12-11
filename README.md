@@ -16,7 +16,7 @@ Built for local LLM serving (`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash
 - **Apple Silicon M1–M6 (`Ftst` unlock)**: tested on MacBook Pro M4 Pro (`Mac16,7`), waking cleanly from 0 RPM `system` mode (Mode 3) and restoring native macOS control on exit/`auto`.
 - **`exelban/stats`-aligned CPU & GPU temperatures**: auto-detects Apple Silicon generation (M1–M6) and reads matching per-core CPU & GPU averages every 1 second.
 - **Native `pi --thermocap` CLI flag**: outer orchestrators (Claude Code, Codex, scripts) can pass a per-session temperature cap or thermal curve (`--thermocap 80`, `--thermocap llm-serve`, `--thermocap off`, or JSON) directly to `pi` without wrapping `pi` or polluting `--mode json` stdout.
-- **Pi TUI live status bar**: `◦ 0rpm | CPU 42°C·GPU 44°C | auto ≤80°C` (Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧` + live RPM, `auto` vs active `%` + target cap, `°C`/`°F`), toggleable with `/thcap bar`.
+- **Pi TUI live status bar**: `◦ 0rpm | CPU 42°C·GPU 44°C | auto ≤80°C` (Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧` + live RPM, `auto` vs active `cap` + target cap, `°C`/`°F`), toggleable with `/thcap bar`.
 - **2-layer hardware thermal safety guardrails**: refuses to starve cooling at high temperatures (`>= 80°C` min 70%, `>= 90°C` / peak `>= 98°C` forced 100%), plus automatic rollback on write failures.
 - **Multi-agent lease arbitration & crash-safe watchdog**: multiple concurrent agents/terminals share thermal cap leases safely via atomic lockfiles (`~/Library/Caches/thermocap/state.json`), and crashed/exited sessions revert cleanly to `auto`.
 - **Coexists with `exelban/stats`**: keep Stats running for menu-bar monitoring (disable Fan Control inside Stats settings).
@@ -109,13 +109,13 @@ Every temperature cap and built-in policy uses one unified smooth linear curve (
 
 ### Live Status Bar
 
-The Pi footer stays visible by default (toggle on/off with `/thcap bar`) so you can always see fan RPM, CPU/GPU temperatures, whether macOS (`auto`) or Thermocap (`%`) is driving the fans, and whether the session cap is active or `off`:
+The Pi footer stays visible by default (toggle on/off with `/thcap bar`) so you can always see fan RPM, CPU/GPU temperatures, whether macOS (`auto`) or Thermocap (`cap`) is driving the fans, and whether the session cap is active or `off`:
 
 | Status bar | Meaning |
 |---|---|
 | `◦ 0rpm \| CPU 42°C·GPU 44°C \| auto ≤80°C` | Fans stopped (`◦`), macOS `auto`, watching `≤80°C` cap |
 | `⠋ 1400rpm \| CPU 47°C·GPU 50°C \| auto ≤80°C` | Fans spinning (smooth Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧`) under macOS `auto` — Thermocap is not intervening |
-| `⠸ 3200rpm \| CPU 76°C·GPU 79°C \| 60% ≤80°C` | Thermocap actively cooling at `60%` to hold the `≤80°C` cap |
+| `⠸ 3551rpm \| CPU 76°C·GPU 77°C \| cap ≤80°C` | Thermocap actively cooling (`cap`) to hold the `≤80°C` cap |
 | `◦ 0rpm \| CPU 42°C·GPU 44°C \| off` | Session cap disabled (`/thcap off`) |
 
 ### LLM Tool (`thermocap`)
@@ -239,7 +239,7 @@ Read-only queries (`status`, `sensors`) never use `sudo`.
 
 ## Troubleshooting
 
-- **Fans are spinning at ~1300–1500 RPM even though temperatures are well below the cap (e.g. 50°C with an 80°C cap)**: Check the status bar — `auto ≤80°C` means Thermocap is idle and macOS `thermalmonitord` is spinning the fans on its own (typically after a burst workload until the chassis cools down). Thermocap only takes over when it shows a percentage like `35% ≤80°C`.
+- **Fans are spinning at ~1300–1500 RPM even though temperatures are well below the cap (e.g. 50°C with an 80°C cap)**: Check the status bar — `auto ≤80°C` means Thermocap is idle and macOS `thermalmonitord` is spinning the fans on its own (typically after a burst workload until the chassis cools down). Thermocap only takes over when it shows `cap ≤80°C`.
 - **First spin-up from `0 RPM (system)` takes 5–12 seconds**: Normal on Apple Silicon M3/M4/M5. macOS `thermalmonitord` holds fans in System Mode (Mode 3) and takes several seconds to yield after `Ftst=1`. Subsequent speed changes apply immediately.
 - **MacBook Air / fanless Macs**: `thcap status` and live CPU/GPU temperature monitoring work normally; fan write commands cleanly report `FNum=0`.
 - **Upgrading local source inside Pi**: `/reload` refreshes `extensions/thermocap.ts`, while changes to `lib/thermocap-core.mjs` or `lib/backends/*` require restarting `pi`. Changes to `native/thermocap_smc.swift` require re-running `sudo thcap setup`.
