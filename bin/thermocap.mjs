@@ -6,6 +6,7 @@ import {
   DEFAULT_CAP_C,
   DEFAULT_COOLDOWN_SEC,
   DEFAULT_TTL_SEC,
+  PACKAGE_VERSION,
   clampNumber,
   computeEmergencySafetyFloor,
   createBackend,
@@ -99,7 +100,14 @@ function formatStatusHuman(res) {
     if (res.hint) lines.push(`Hint: ${res.hint}`);
   } else {
     const hwTag = res.ftst != null ? ` (Ftst=${res.ftst})` : res.backendId ? ` (${res.backendId})` : "";
-    lines.push(`[thermocap] Target: ${res.effectiveTarget}${hwTag}`);
+    const verTag = res.version ? ` v${res.version}` : "";
+    const smcTag = res.helperVersion ? ` | smc ${res.helperVersion}` : "";
+    lines.push(`[thermocap${verTag}${smcTag}] Target: ${res.effectiveTarget}${hwTag}`);
+    if (res.helperOutdated) {
+      lines.push(
+        `  Warning: thermocap-smc helper is outdated (expected ${res.expectedHelperVersion}) — run: sudo thcap setup`
+      );
+    }
     if (!res.fans || res.fans.length === 0) {
       lines.push("  Fans: none detected (fanless device — temperature monitoring only)");
     } else {
@@ -419,6 +427,11 @@ async function main() {
     process.exit(0);
   }
 
+  if (subcmd === "version" || subcmd === "--version" || subcmd === "-v") {
+    console.log(`pi-thermocap ${PACKAGE_VERSION}`);
+    process.exit(0);
+  }
+
   if (subcmd === "_watchdog") {
     await runWatchdogLoop();
     process.exit(0);
@@ -453,7 +466,15 @@ async function main() {
       case "doctor": {
         const res = runDoctor();
         output(res, asJson, (r) => {
+          const helperStatus =
+            r.backendId === "darwin-smc"
+              ? r.helperOutdated
+                ? `${r.helperVersion || "pre-0.1.2"} (OUTDATED — expected ${r.expectedHelperVersion}; run: sudo thcap setup)`
+                : `${r.helperVersion || "unknown"} (up to date)`
+              : "n/a";
           const lines = [
+            `Version: pi-thermocap ${r.version}`,
+            `Helper version: ${helperStatus}`,
             `Platform: ${r.platform}/${r.arch}`,
             `Backend: ${r.backendId}${r.backendBin ? ` (${r.backendBin})` : ""}`,
             `Sensors readable: ${r.sensorsReadable ? "YES" : "NO"}`,

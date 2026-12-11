@@ -806,10 +806,15 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
           .map((l: any) => `${shortLeaseLabel(l.id)} ${l.mode} (${l.remainingSec}s)`)
           .join(", ");
         const capLabel = activePolicyName || `<=${formatTemp(config.defaultCapC ?? DEFAULT_CAP_C, config.tempUnit, 0)}`;
+        const verTag = res.version ? ` v${res.version}` : "";
+        const smcTag = res.helperVersion ? ` | smc ${res.helperVersion}` : "";
+        const outdatedLine = res.helperOutdated
+          ? `\n  helper: outdated (expected ${res.expectedHelperVersion}) — run 'sudo thcap setup'`
+          : "";
         notify(
-          `[thermocap] cap=${capLabel} | target=${res.effectiveTarget} | CPU ${formatTemp(t.cpuTempC, config.tempUnit, 1)} | GPU ${formatTemp(t.gpuTempC, config.tempUnit, 1)}\n` +
+          `[thermocap${verTag}${smcTag}] cap=${capLabel} | target=${res.effectiveTarget} | CPU ${formatTemp(t.cpuTempC, config.tempUnit, 1)} | GPU ${formatTemp(t.gpuTempC, config.tempUnit, 1)}\n` +
             `  ${fanLines}\n` +
-            `  active: ${activeItems || "none (OS auto)"}`
+            `  active: ${activeItems || "none (OS auto)"}${outdatedLine}`
         );
         return;
       }

@@ -414,8 +414,11 @@ struct FanSnapshot: Encodable {
     let modeName: String
 }
 
+let HELPER_VERSION = "0.1.2"
+
 struct StatusReport: Encodable {
     let ok: Bool
+    let helperVersion: String
     let action: String
     let fanCount: Int
     let ftst: Int?
@@ -479,6 +482,7 @@ func buildReport(
     let thermal = readThermalSummary(smc: smc)
     return StatusReport(
         ok: true,
+        helperVersion: HELPER_VERSION,
         action: action,
         fanCount: fanCount,
         ftst: ftst,
@@ -688,6 +692,7 @@ func printUsage() {
 
     Usage:
       thermocap-smc status [--json]
+      thermocap-smc version [--json]
       thermocap-smc sensors [--json]
       thermocap-smc scan                 (enumerate all IOHID & AppleSMC T* keys)
       thermocap-smc max [--json]         (100% max RPM; requires root)
@@ -712,6 +717,15 @@ let cmd = positional.first ?? "status"
 
 if cmd == "-h" || cmd == "--help" || cmd == "help" {
     printUsage()
+    exit(0)
+}
+
+if cmd == "version" || cmd == "--version" || cmd == "-v" {
+    if asJson {
+        print("{\"helperVersion\":\"\(HELPER_VERSION)\"}")
+    } else {
+        print(HELPER_VERSION)
+    }
     exit(0)
 }
 
