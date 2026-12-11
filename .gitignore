@@ -1,0 +1,12 @@
+# Compiled native binaries (built locally on user's Mac via `sudo thcap setup`)
+native/thermocap-smc
+native/pifan
+native/pifan-smc
+native/*.o
+native/*.dSYM/
+
+# Node / OS artifacts
+node_modules/
+*.tgz
+.DS_Store
+*.log

@@ -1,0 +1,72 @@
+{
+  "name": "pi-thermocap",
+  "version": "0.1.0",
+  "description": "Thermocap: lightweight CPU/GPU thermal cap CLI (`thcap`) + Pi coding agent plugin (zero daemon, zero dependencies)",
+  "type": "module",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "thcap": "bin/thermocap.mjs"
+  },
+  "files": [
+    "bin/thermocap.mjs",
+    "lib/thermocap-core.mjs",
+    "lib/backends/index.mjs",
+    "lib/backends/darwin-smc.mjs",
+    "extensions/thermocap.ts",
+    "skills/thermocap/SKILL.md",
+    "native/thermocap_smc.swift",
+    "native/smc_types.h",
+    "install.sh",
+    "uninstall.sh",
+    "README.md",
+    "README.ko.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test lib/thermocap-core.test.mjs",
+    "pack:check": "npm pack --dry-run",
+    "prepublishOnly": "npm test"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/thermocap.ts"
+    ],
+    "skills": [
+      "./skills/thermocap"
+    ]
+  },
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension",
+    "thermocap",
+    "macos",
+    "apple-silicon",
+    "macbook",
+    "fan-control",
+    "applesmc",
+    "thermal",
+    "llm-serving"
+  ],
+  "author": {
+    "name": "narm.dev",
+    "email": "npm@narm.dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/narm-dev/pi-thermocap.git"
+  },
+  "homepage": "https://github.com/narm-dev/pi-thermocap#readme",
+  "bugs": {
+    "url": "https://github.com/narm-dev/pi-thermocap/issues"
+  },
+  "license": "MIT"
+}

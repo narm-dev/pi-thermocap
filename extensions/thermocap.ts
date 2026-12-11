@@ -1,0 +1,851 @@
+import path from "node:path";
+import {
+  DEFAULT_CAP_C,
+  DEFAULT_CONFIG,
+  DEFAULT_COOLDOWN_SEC,
+  PACKAGE_ROOT,
+  POLICY_PRESETS,
+  applyThermocapSpecToConfig,
+  computeEmergencySafetyFloor,
+  evaluateTempLeases,
+  evaluateThermalTarget,
+  forceAuto,
+  formatTemp,
+  getDefaultConfigFile,
+  getStatus,
+  getStatusAsync,
+  isCooledBelowThreshold,
+  loadConfig,
+  matchCommandRule,
+  parseThermocapSpec,
+  reconcileState,
+  releaseFan,
+  saveConfig,
+  setDutyLease,
+  setTempCap,
+} from "../lib/thermocap-core.mjs";
+
+interface PiUI {
+  notify?: (message: string, level?: "info" | "warning" | "error") => void;
+  setStatus?: (key: string, text: string | undefined) => void;
+}
+
+interface PiContext {
+  hasUI?: boolean;
+  ui?: PiUI;
+}
+
+interface PiExtensionAPI {
+  registerFlag?: (
+    name: string,
+    options: { type: "string" | "boolean"; default?: string | boolean; description?: string }
+  ) => void;
+  getFlag?: (name: string) => string | boolean | undefined;
+  registerTool: (tool: {
+    name: string;
+    label?: string;
+    description: string;
+    parameters: Record<string, unknown>;
+    execute: (
+      toolCallId: string,
+      params: Record<string, unknown>,
+      signal?: AbortSignal,
+      onUpdateOrCtx?: unknown,
+      maybeCtx?: PiContext
+    ) => Promise<{
+      content: Array<{ type: "text"; text: string }>;
+      details?: Record<string, unknown>;
+    }>;
+  }) => void;
+  registerCommand: (
+    name: string,
+    cmd: {
+      description: string;
+      handler: (args: string, ctx?: PiContext) => Promise<void> | void;
+    }
+  ) => void;
+  on: (event: string, handler: (event: any, ctx?: PiContext) => Promise<void> | void) => void;
+}
+
+const SESSION_LEASE_PREFIX = `pi-session-${process.pid}`;
+const THERMAL_LEASE_ID = `${SESSION_LEASE_PREFIX}-thermal`;
+const SAFETY_LEASE_ID = `${SESSION_LEASE_PREFIX}-safety`;
+
+function resolveCtx(onUpdateOrCtx: unknown, maybeCtx?: PiContext): PiContext | undefined {
+  if (maybeCtx && typeof maybeCtx === "object") return maybeCtx;
+  if (onUpdateOrCtx && typeof onUpdateOrCtx === "object" && "ui" in (onUpdateOrCtx as object)) {
+    return onUpdateOrCtx as PiContext;
+  }
+  return undefined;
+}
+
+function formatModeBadge(effectiveTarget: string | undefined, policyName: string | null): string {
+  if (policyName) return `(${policyName})`;
+  const target = effectiveTarget && effectiveTarget !== "auto" ? effectiveTarget : "auto";
+  return `(${target})`;
+}
+
+const FAN_SPIN_FRAMES = ["✽", "❖"];
+
+function formatFooterText(
+  status: any,
+  tempUnit = "C",
+  policyName: string | null = null,
+  spinTick = 0
+): string {
+  if (!status?.ok) {
+    return "○ fan: offline";
+  }
+  const fans = status.fans || [];
+  const avgRpm =
+    fans.length > 0
+      ? Math.round(fans.reduce((acc: number, f: any) => acc + (f.currentRpm || 0), 0) / fans.length)
+      : 0;
+  const cpu = formatTemp(status.thermal?.cpuTempC, tempUnit, 0);
+  const gpu = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
+  const icon = avgRpm > 0 ? FAN_SPIN_FRAMES[spinTick % FAN_SPIN_FRAMES.length] : "○";
+
+  return `${icon} ${avgRpm}rpm · CPU ${cpu} · GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName)}`;
+}
+
+function shortLeaseLabel(id: string): string {
+  if (id.endsWith("-llm")) return "ai";
+  if (id.endsWith("-safety")) return "safety";
+  if (id.endsWith("-thermal")) return "thermal";
+  if (id.includes("-tool-")) return "bash";
+  return id;
+}
+
+export default function thermocapExtension(pi: PiExtensionAPI) {
+  // Register native Pi CLI flag: `pi --thermocap 80`, `pi --thermocap llm-serve`, or `pi --thermocap off`
+  pi.registerFlag?.("thermocap", {
+    type: "string",
+    description:
+      "Thermocap temperature cap for this session: <cap> in current unit (e.g. 80), thermal policy (silent, balanced, llm-serve, max-cool, off), or JSON",
+  });
+
+  // Keep persisted baseConfig strictly separate from temporary session policy overlays
+  // so toggling `/thcap bar` or `/thcap unit` never writes a temporary `/thcap 80` curve to disk!
+  let baseConfig = loadConfig();
+  let config = structuredClone(baseConfig);
+  if (process.env.THERMOCAP_AUTO_HOOK === "0") config.autoHook = false;
+  if (process.env.THERMOCAP_THERMAL_AUTO === "0") config.thermalAuto.enabled = false;
+
+  let latestCtx: PiContext | undefined;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let pollInFlight = false;
+  let spinTick = 0;
+  let currentThermalPercent = 0;
+  let sessionFlagApplied = false;
+  let activePolicyName: string | null = null;
+  let activeParsedSpec: any | null = null;
+
+  const activeToolLeases = new Map<string, { leaseId: string; cooldownSec: number }>();
+
+  function formatActivePolicyLabel(parsed: any, unit: string): string | null {
+    if (!parsed) return null;
+    if (Number.isFinite(parsed.capC)) {
+      return `<=${formatTemp(parsed.capC, unit, 0)}`;
+    }
+    return parsed.name || null;
+  }
+
+  function rebuildEffectiveConfig() {
+    let next = structuredClone(baseConfig);
+    if (process.env.THERMOCAP_AUTO_HOOK === "0") next.autoHook = false;
+    if (process.env.THERMOCAP_THERMAL_AUTO === "0") next.thermalAuto.enabled = false;
+    if (activeParsedSpec) {
+      try {
+        const applied = applyThermocapSpecToConfig(next, activeParsedSpec);
+        next = applied.config;
+        activePolicyName = formatActivePolicyLabel(activeParsedSpec, next.tempUnit || "C") || applied.label;
+      } catch {
+        // keep base
+      }
+    }
+    config = next;
+  }
+
+  function applySessionSpec(rawSpec: string | undefined, ctx?: PiContext, source = "--thermocap") {
+    if (!rawSpec) return { ok: false, error: "empty spec" };
+    const parsed = parseThermocapSpec(rawSpec, baseConfig.tempUnit || "C");
+    const applied = applyThermocapSpecToConfig(baseConfig, parsed);
+    config = applied.config;
+    activeParsedSpec = parsed;
+    activePolicyName = applied.label;
+
+    if (parsed?.kind === "off") {
+      currentThermalPercent = 0;
+      releaseFan({ ownerPid: process.pid, cooldownSec: 0 });
+      ctx?.ui?.notify?.(`[thermocap] Session thermal cap: OFF (${source})`, "info");
+      return { ok: true, label: "off" };
+    }
+
+    const unit = config.tempUnit || "C";
+    const fmtSteps = (steps: any[] = []) =>
+      steps.map((s) => `${formatTemp(s.tempC, unit, 0)}→${s.percent}%`).join(", ");
+    const revertText = formatTemp(config.thermalAuto?.autoRevertBelowC ?? 48, unit, 0);
+
+    const msg =
+      parsed?.kind === "policy" && Number.isFinite(parsed.capC)
+        ? `[thermocap] Keep ≤${formatTemp(parsed.capC, unit, 0)} (CPU/GPU): ramps ${fmtSteps(config.thermalAuto?.gpuSteps)} | auto-revert ≤${revertText}`
+        : parsed?.kind === "policy" && config.thermalAuto?.enabled
+          ? `[thermocap] Policy ${applied.label}: GPU ${fmtSteps(config.thermalAuto.gpuSteps)} | CPU ${fmtSteps(config.thermalAuto.cpuSteps)} | auto-revert ≤${revertText}`
+          : `[thermocap] Applied ${source} policy: ${applied.label}`;
+    ctx?.ui?.notify?.(msg, "info");
+    return { ok: true, label: applied.label };
+  }
+
+  function initSessionFlagIfNeeded(ctx?: PiContext) {
+    if (sessionFlagApplied) return;
+    sessionFlagApplied = true;
+
+    const flagVal = pi.getFlag?.("thermocap");
+    const rawSpec =
+      typeof flagVal === "string" && flagVal.trim()
+        ? flagVal.trim()
+        : process.env.THERMOCAP?.trim() || "";
+
+    if (!rawSpec) return;
+    try {
+      applySessionSpec(rawSpec, ctx, flagVal ? "--thermocap" : "THERMOCAP");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      ctx?.ui?.notify?.(`[thermocap] Invalid --thermocap value: ${msg}`, "warning");
+    }
+  }
+
+  function renderUI(ctx: PiContext | undefined, status: any) {
+    const targetCtx = ctx || latestCtx;
+    if (!targetCtx?.ui) return;
+    try {
+      spinTick += 1;
+      if (config.statusBar) {
+        targetCtx.ui.setStatus?.(
+          "thermocap",
+          formatFooterText(status, config.tempUnit, activePolicyName, spinTick)
+        );
+      } else {
+        targetCtx.ui.setStatus?.("thermocap", undefined);
+      }
+    } catch {
+      // ignore in headless mode
+    }
+  }
+
+  function applyThermalPolicy(status: any, ctx?: PiContext) {
+    if (!status?.ok || !status.thermal) return;
+
+    // Evaluate any active temperature-cap leases (e.g. from auto-hook bash tools or CLI `thcap 80`)
+    if ((status.activeLeases || []).some((l: any) => l.kind === "cap" || l.kind === "temp")) {
+      const ev = evaluateTempLeases(status.thermal);
+      if (ev.changed) {
+        reconcileState();
+      }
+    }
+
+    const hasManualHardware =
+      (status.fans || []).some((f: any) => f.mode === 1 || f.modeName === "manual") ||
+      (status.activeLeases || []).some((l: any) => Number(l.percent || 0) > 0);
+
+    // Unconditional Layer-2 Thermal Safety Guardrail:
+    // Never let a manual fan override starve cooling if the device gets hot (>= 80°C / 90°C).
+    if (hasManualHardware) {
+      const floor = computeEmergencySafetyFloor(status.thermal);
+      const activeMaxPct = Math.max(
+        0,
+        ...(status.activeLeases || []).map((l: any) => Number(l.percent || 0))
+      );
+      if (floor.minPercent > 0 && activeMaxPct < floor.minPercent) {
+        const res = setDutyLease({
+          percent: floor.minPercent,
+          ttlSec: Math.max(30, (config.pollIntervalSec || 1) * 15),
+          leaseId: SAFETY_LEASE_ID,
+          reason: floor.reason || "thermal safety override",
+          ownerPid: process.pid,
+        });
+        if (res.ok) {
+          const targetCtx = ctx || latestCtx;
+          targetCtx?.ui?.notify?.(`[thermocap] ${floor.reason}`, "warning");
+        }
+        return;
+      }
+    }
+
+    // Auto-revert ONLY this session's own leases once BOTH CPU & GPU cool down to <= autoRevertBelowC.
+    // Never wipe another agent/process's active lease!
+    const ownLeases = (status.activeLeases || []).filter(
+      (l: any) => l.ownerPid === process.pid
+    );
+    const hasRunningBashTool = activeToolLeases.size > 0;
+
+    if (
+      ownLeases.length > 0 &&
+      !hasRunningBashTool &&
+      isCooledBelowThreshold(status.thermal, config.thermalAuto)
+    ) {
+      currentThermalPercent = 0;
+      const res = releaseFan({ ownerPid: process.pid, cooldownSec: 0 });
+      if (res.ok) {
+        const targetCtx = ctx || latestCtx;
+        const suffix =
+          res.activeLeases.length === 0
+            ? "-> auto"
+            : `-> released own lease (kept ${res.target.label} for other agent)`;
+        targetCtx?.ui?.notify?.(
+          `[thermocap] Cooled <= ${formatTemp(config.thermalAuto.autoRevertBelowC, config.tempUnit, 0)} (CPU ${formatTemp(status.thermal.cpuTempC, config.tempUnit, 1)} / GPU ${formatTemp(status.thermal.gpuTempC, config.tempUnit, 1)}) ${suffix}`,
+          "info"
+        );
+      }
+      return;
+    }
+
+    if (!config.thermalAuto?.enabled) return;
+    const desired = evaluateThermalTarget(
+      status.thermal,
+      config.thermalAuto,
+      currentThermalPercent
+    );
+    if (desired > 0) {
+      const ttlSec = Math.max(30, (config.pollIntervalSec || 1) * 15);
+      const existingThermal = (status.activeLeases || []).find(
+        (l: any) => l.id === THERMAL_LEASE_ID
+      );
+      // Avoid calling setDutyLease every 1s when target hasn't changed and TTL still has >10s left
+      const needsUpdate =
+        desired !== currentThermalPercent ||
+        !existingThermal ||
+        (existingThermal.remainingSec ?? 0) <= 10;
+
+      if (needsUpdate) {
+        const res = setDutyLease(
+          {
+            percent: desired,
+            ttlSec,
+            leaseId: THERMAL_LEASE_ID,
+            reason: `thermal(CPU ${status.thermal.cpuTempC ?? "?"}°C / GPU ${status.thermal.gpuTempC ?? "?"}°C)`,
+            ownerPid: process.pid,
+          },
+          { forceApply: false }
+        );
+        if (res.ok) {
+          currentThermalPercent = desired;
+        }
+      }
+    } else if (currentThermalPercent > 0) {
+      releaseFan({ leaseId: THERMAL_LEASE_ID, cooldownSec: 0 });
+      currentThermalPercent = 0;
+    }
+  }
+
+  function pollOnce(ctx?: PiContext) {
+    if (ctx) latestCtx = ctx;
+    try {
+      const status = getStatus();
+      applyThermalPolicy(status, ctx);
+      renderUI(ctx, status);
+    } catch {
+      // never crash the polling loop
+    }
+  }
+
+  async function pollOnceAsync() {
+    if (pollInFlight) return;
+    pollInFlight = true;
+    try {
+      const merged = await getStatusAsync();
+      applyThermalPolicy(merged);
+      renderUI(undefined, merged);
+    } catch {
+      // ignore poll errors
+    } finally {
+      pollInFlight = false;
+    }
+  }
+
+  function ensurePolling(ctx?: PiContext) {
+    if (ctx) latestCtx = ctx;
+    if (pollTimer) return;
+    const intervalMs = Math.max(1000, Number(config.pollIntervalSec || 1) * 1000);
+    pollOnce(ctx);
+    pollTimer = setInterval(() => pollOnceAsync(), intervalMs);
+    if (typeof (pollTimer as any).unref === "function") {
+      (pollTimer as any).unref();
+    }
+  }
+
+  function restartPolling(ctx?: PiContext) {
+    stopPolling();
+    ensurePolling(ctx);
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  // Start status bar, apply --thermocap flag, & start thermal monitor when session starts
+  pi.on("session_start", async (_event, ctx) => {
+    sessionCleanedUp = false;
+    baseConfig = loadConfig();
+    activePolicyName = null;
+    activeParsedSpec = null;
+    rebuildEffectiveConfig();
+    sessionFlagApplied = false;
+    initSessionFlagIfNeeded(ctx);
+    ensurePolling(ctx);
+  });
+
+  // Also ensure --thermocap flag & thermal polling run in headless `-p` / `--mode json` if session_start was skipped
+  pi.on("agent_start", async (_event, ctx) => {
+    initSessionFlagIfNeeded(ctx);
+    ensurePolling(ctx);
+  });
+
+  // ---------------------------------------------------------------------------
+  // 1. Custom Tool for LLM Models (`thermocap`)
+  // ---------------------------------------------------------------------------
+  pi.registerTool({
+    name: "thermocap",
+    label: "Thermocap Thermal Control",
+    description:
+      "Read live CPU/GPU temperatures & set a temperature cap (thermocap) to prevent thermal throttling " +
+      "during LLM serving, builds, tests, Docker jobs, or video encoding. " +
+      "Call with action='set' (cap in current unit, e.g. 80, or policy silent/balanced/llm-serve/max-cool) " +
+      "to keep CPU & GPU below the target temperature automatically; fans stay silent when cool. " +
+      "Call with action='off' to turn off this session's cap safely without affecting other workers.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: "string",
+          enum: ["status", "set", "off"],
+          description:
+            "'status' reads live Fan RPM + CPU/GPU temperatures; " +
+            "'set' applies a session temperature cap or thermal policy; " +
+            "'off' turns off this session's thermal cap and releases only this session's leases.",
+        },
+        cap: {
+          type: "number",
+          description:
+            "Target maximum temperature cap in the configured display unit (e.g. 80 for °C, 176 for °F; clamped to 55-95°C) for action='set'.",
+        },
+        policy: {
+          type: "string",
+          description:
+            "Thermal policy or target temperature string for action='set' (e.g. '80', 'silent', 'balanced', 'llm-serve', 'max-cool', 'off', or JSON).",
+        },
+      },
+      required: ["action"],
+    },
+    async execute(_toolCallId, params, _signal, onUpdateOrCtx, maybeCtx) {
+      const ctx = resolveCtx(onUpdateOrCtx, maybeCtx);
+      if (ctx) latestCtx = ctx;
+      const action = String(params.action || "status");
+
+      if (action !== "status" && !config.aiControl) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  ok: false,
+                  error:
+                    "AI thermal control is disabled by user (/thcap ai off). User can re-enable with `/thcap ai on`.",
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      try {
+        if (action === "status") {
+          const res = getStatus();
+          renderUI(ctx, res);
+          return {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            details: res,
+          };
+        }
+
+        if (action === "set") {
+          const spec =
+            params.cap !== undefined
+              ? String(params.cap)
+              : params.policy
+                ? String(params.policy)
+                : "";
+          const res = applySessionSpec(spec, ctx, "thermocap");
+          pollOnce(ctx);
+          return {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            details: res,
+          };
+        }
+
+        if (action === "off") {
+          const res = applySessionSpec("off", ctx, "thermocap");
+          pollOnce(ctx);
+          return {
+            content: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+            details: res,
+          };
+        }
+
+        return { content: [{ type: "text", text: `Unknown action: ${action}` }] };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ ok: false, error: message }, null, 2) }],
+        };
+      }
+    },
+  });
+
+  // ---------------------------------------------------------------------------
+  // 2. Per-Command Thermal Cap Hooks (`tool_call` + `tool_execution_end`)
+  // ---------------------------------------------------------------------------
+  pi.on("tool_call", async (event, ctx) => {
+    if (ctx) ensurePolling(ctx);
+    if (!config.autoHook) return;
+    if (!event || event.toolName !== "bash") return;
+
+    const command =
+      event.input?.command ?? event.args?.command ?? event.params?.command ?? "";
+    const rule = matchCommandRule(String(command), config.commandRules);
+    if (!rule) return;
+
+    const callId = String(event.toolCallId || `call-${Date.now()}`);
+    const leaseId = `${SESSION_LEASE_PREFIX}-tool-${callId}`;
+    const capC = Number(rule.capC ?? config.defaultCapC ?? DEFAULT_CAP_C);
+
+    try {
+      const res = setTempCap({
+        cap: capC,
+        unit: "C",
+        ttlSec: config.defaultTtlSec ?? 600,
+        leaseId,
+        reason: `auto(${rule.name}): ${String(command).slice(0, 60)}`,
+        ownerPid: process.pid,
+      });
+      if (res.ok) {
+        activeToolLeases.set(callId, {
+          leaseId,
+          cooldownSec: rule.cooldownSec ?? config.defaultCooldownSec ?? DEFAULT_COOLDOWN_SEC,
+        });
+        ctx?.ui?.notify?.(
+          `[thermocap] Capping <=${formatTemp(capC, config.tempUnit, 0)} for [${rule.name}]`,
+          "info"
+        );
+        pollOnce(ctx);
+      }
+    } catch {
+      // never block bash execution
+    }
+  });
+
+  pi.on("tool_execution_end", async (event, ctx) => {
+    if (ctx) latestCtx = ctx;
+    const callId = event?.toolCallId ? String(event.toolCallId) : null;
+    if (!callId) return;
+    const tracked = activeToolLeases.get(callId);
+    if (!tracked) return;
+    activeToolLeases.delete(callId);
+
+    try {
+      releaseFan({ leaseId: tracked.leaseId, cooldownSec: tracked.cooldownSec });
+      pollOnce(ctx);
+    } catch {
+      // ignore
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // 3. Slash Command (`/thcap`)
+  // ---------------------------------------------------------------------------
+  pi.registerCommand("thcap", {
+    description:
+      "Thermocap CPU/GPU thermal cap control: /thcap [status | <cap> | policy <name|off|JSON> | off [--all] | bar [on|off] | unit [c|f] | thermal on|off | auto-hook on|off | ai on|off | config | setup]",
+    handler: async (rawArgs, ctx) => {
+      if (ctx) ensurePolling(ctx);
+      const tokens = (rawArgs || "").trim().split(/\s+/).filter(Boolean);
+      const sub = (tokens[0] || "status").toLowerCase();
+
+      const notify = (msg: string, level: "info" | "warning" | "error" = "info") => {
+        if (ctx?.ui?.notify) {
+          ctx.ui.notify(msg, level);
+        } else {
+          console.log(msg);
+        }
+      };
+
+      if (sub === "setup") {
+        const installPath = path.join(PACKAGE_ROOT, "install.sh");
+        const uninstallPath = path.join(PACKAGE_ROOT, "uninstall.sh");
+        notify(
+          `[thermocap] One-time macOS SMC setup (run in your terminal):\n` +
+            `  sudo "${installPath}"\n` +
+            `  (or if installed globally: sudo thcap setup)\n` +
+            `To uninstall later:\n` +
+            `  sudo "${uninstallPath}"`
+        );
+        return;
+      }
+
+      if (sub === "policy") {
+        const spec = tokens.slice(1).join(" ").trim();
+        if (!spec) {
+          const names = Object.keys(POLICY_PRESETS).join(" | ");
+          notify(
+            `[thermocap] Active session policy: ${activePolicyName || "default"}\n` +
+              `Usage: /thcap policy <${names} | off | 80 | JSON>`
+          );
+          return;
+        }
+        try {
+          const res = applySessionSpec(spec, ctx, "/thcap policy");
+          pollOnce(ctx);
+          if (!res.ok) {
+            notify(`[thermocap] Policy failed: ${res.error}`, "error");
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`[thermocap] ${msg}`, "warning");
+        }
+        return;
+      }
+
+      if (sub === "unit") {
+        const arg = (tokens[1] || "").trim().toUpperCase().replace("°", "");
+        const nextUnit =
+          arg === "C" || arg === "F"
+            ? arg
+            : String(baseConfig.tempUnit || "C").toUpperCase() === "F"
+              ? "C"
+              : "F";
+        baseConfig.tempUnit = nextUnit;
+        saveConfig(baseConfig);
+        rebuildEffectiveConfig();
+        pollOnce(ctx);
+        notify(`[thermocap] Temperature display unit: °${nextUnit} (saved)`);
+        return;
+      }
+
+      if (sub === "config") {
+        const action = (tokens[1] || "").toLowerCase();
+        const filePath = getDefaultConfigFile();
+        if (action === "init" || action === "save") {
+          saveConfig(baseConfig, filePath);
+          notify(`[thermocap] Saved base config to ${filePath}`);
+          return;
+        }
+        if (action === "reset") {
+          baseConfig = structuredClone(DEFAULT_CONFIG);
+          activePolicyName = null;
+          activeParsedSpec = null;
+          saveConfig(baseConfig, filePath);
+          rebuildEffectiveConfig();
+          currentThermalPercent = 0;
+          forceAuto();
+          restartPolling(ctx);
+          notify(`[thermocap] Reset config to defaults (${filePath}) & restored auto.`);
+          return;
+        }
+        if (action === "reload") {
+          baseConfig = loadConfig(filePath);
+          rebuildEffectiveConfig();
+          restartPolling(ctx);
+          notify(`[thermocap] Reloaded config from ${filePath} (poll ${config.pollIntervalSec}s)`);
+          return;
+        }
+        const gpuCurve = (config.thermalAuto?.gpuSteps || [])
+          .map((s: any) => `${formatTemp(s.tempC, config.tempUnit, 0)}→${s.percent}%`)
+          .join(", ");
+        const cpuCurve = (config.thermalAuto?.cpuSteps || [])
+          .map((s: any) => `${formatTemp(s.tempC, config.tempUnit, 0)}→${s.percent}%`)
+          .join(", ");
+        notify(
+          `[thermocap] Config: ${filePath}\n` +
+            `  unit=°${config.tempUnit || "C"} | auto-hook=${config.autoHook ? "ON" : "OFF"} | thermal=${config.thermalAuto?.enabled ? "ON" : "OFF"} | ai=${config.aiControl ? "ON" : "OFF"}\n` +
+            `  GPU curve: ${gpuCurve} | CPU curve: ${cpuCurve} | auto-revert <= ${formatTemp(config.thermalAuto?.autoRevertBelowC ?? 48, config.tempUnit, 0)}\n` +
+            `  Commands: '/thcap config init' | '/thcap config reload' | '/thcap config reset'`
+        );
+        return;
+      }
+
+      if (sub === "auto-hook" || sub === "thermal" || sub === "ai" || sub === "bar") {
+        const toggle = (tokens[1] || "").toLowerCase();
+        let nextVal =
+          toggle === "on" || toggle === "true"
+            ? true
+            : toggle === "off" || toggle === "false"
+              ? false
+              : null;
+        if (nextVal === null && sub === "bar" && !toggle) {
+          nextVal = !baseConfig.statusBar;
+        }
+        if (nextVal === null) {
+          const cur =
+            sub === "auto-hook"
+              ? baseConfig.autoHook
+              : sub === "thermal"
+                ? baseConfig.thermalAuto.enabled
+                : sub === "bar"
+                  ? baseConfig.statusBar
+                  : baseConfig.aiControl;
+          notify(`[thermocap] ${sub} is currently ${cur ? "ON" : "OFF"}. Use /thcap ${sub} on|off`);
+          return;
+        }
+        if (sub === "auto-hook") baseConfig.autoHook = nextVal;
+        if (sub === "bar") baseConfig.statusBar = nextVal;
+        if (sub === "thermal") {
+          baseConfig.thermalAuto.enabled = nextVal;
+          if (!nextVal && currentThermalPercent > 0) {
+            releaseFan({ leaseId: THERMAL_LEASE_ID, cooldownSec: 0 });
+            currentThermalPercent = 0;
+          }
+        }
+        if (sub === "ai") baseConfig.aiControl = nextVal;
+        saveConfig(baseConfig);
+        rebuildEffectiveConfig();
+        pollOnce(ctx);
+        notify(`[thermocap] ${sub}: ${nextVal ? "ON" : "OFF"} (saved)`);
+        return;
+      }
+
+      if (sub === "status") {
+        const res = getStatus();
+        renderUI(ctx, res);
+        if (!res.ok) {
+          notify(`[thermocap] ${res.error || "thermocap backend unavailable"}\n${res.hint || ""}`, "warning");
+          return;
+        }
+        const fanLines = (res.fans || [])
+          .map((f: any) => `Fan${f.index}: ${f.currentRpm}rpm (${f.percent}%, ${f.modeName})`)
+          .join(" | ");
+        const t = res.thermal || {};
+        const leases = (res.activeLeases || [])
+          .map((l: any) => `${shortLeaseLabel(l.id)} ${l.mode} (${l.remainingSec}s)`)
+          .join(", ");
+        notify(
+          `[thermocap] target=${res.effectiveTarget} | CPU ${formatTemp(t.cpuTempC, config.tempUnit, 1)} | GPU ${formatTemp(t.gpuTempC, config.tempUnit, 1)}\n` +
+            `  ${fanLines}\n` +
+            `  leases: ${leases || "none"}`
+        );
+        return;
+      }
+
+      if (sub === "off") {
+        const clearAll = tokens.includes("--all") || tokens.includes("all");
+        if (clearAll) {
+          currentThermalPercent = 0;
+          activePolicyName = null;
+          activeParsedSpec = null;
+          baseConfig = loadConfig();
+          rebuildEffectiveConfig();
+          const res = forceAuto();
+          pollOnce(ctx);
+          notify(
+            res.ok
+              ? "[thermocap] Cleared all active caps and returned fans to OS automatic control."
+              : `[thermocap] Failed: ${res.backend?.stderr}`,
+            res.ok ? "info" : "error"
+          );
+          return;
+        }
+        applySessionSpec("off", ctx, "/thcap");
+        pollOnce(ctx);
+        return;
+      }
+
+      if (sub === "auto") {
+        notify(
+          "[thermocap] Use '/thcap off' to disable this session's cap (or '/thcap off --all' to clear all workers).",
+          "warning"
+        );
+        return;
+      }
+
+      // Target temperature cap shorthand: `/thcap 80` (uses configured display unit °C/°F)
+      if (/^\d{2,3}(?:\.\d+)?$/.test(sub)) {
+        try {
+          const res = applySessionSpec(sub, ctx, "/thcap");
+          pollOnce(ctx);
+          if (!res.ok) {
+            notify(`[thermocap] Failed: ${res.error}`, "error");
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`[thermocap] ${msg}`, "warning");
+        }
+        return;
+      }
+
+      if (sub === "temp") {
+        const hintCap = tokens[1] && /^\d{2,3}(?:\.\d+)?$/.test(tokens[1]) ? tokens[1] : "80";
+        notify(`[thermocap] No 'temp' needed — just run '/thcap ${hintCap}'.`, "warning");
+        return;
+      }
+
+      if (
+        /^\d{1,3}%$/.test(sub) ||
+        sub === "pct" ||
+        sub === "max" ||
+        sub === "high" ||
+        sub === "mid" ||
+        sub === "quiet"
+      ) {
+        notify(
+          "[thermocap] Percentage/preset fan overrides are not supported. Set a temperature cap instead, e.g. '/thcap 80' or '/thcap policy llm-serve'.",
+          "warning"
+        );
+        return;
+      }
+
+      notify(
+        "Usage: /thcap [status | <cap> | policy <name|off|JSON> | off [--all] | bar [on|off] | unit [c|f] | thermal on|off | auto-hook on|off | ai on|off | config | setup]",
+        "warning"
+      );
+    },
+  });
+
+  let sessionCleanedUp = false;
+
+  function cleanupSessionLeases(ctx?: PiContext) {
+    if (sessionCleanedUp) return;
+    sessionCleanedUp = true;
+    stopPolling();
+    activeToolLeases.clear();
+    currentThermalPercent = 0;
+    activePolicyName = null;
+    activeParsedSpec = null;
+    try {
+      // Immediately release all leases owned by this Pi process (cooldown 0 -> instant `auto` if no other caller)
+      releaseFan({ ownerPid: process.pid, cooldownSec: 0 });
+    } catch {
+      // ignore
+    }
+    const targetCtx = ctx || latestCtx;
+    targetCtx?.ui?.setStatus?.("thermocap", undefined);
+  }
+
+  // Synchronous exit safety net (never register SIGTERM/SIGHUP here so we never prevent Pi from terminating;
+  // forced signal exits are recovered within <=2s by the detached watchdog checking dead ownerPid).
+  const onProcessExit = () => cleanupSessionLeases();
+  process.once("exit", onProcessExit);
+
+  // ---------------------------------------------------------------------------
+  // 4. Clean Shutdown: Stop Polling & Immediately Restore Auto
+  // ---------------------------------------------------------------------------
+  pi.on("session_shutdown", async (_event, ctx) => {
+    cleanupSessionLeases(ctx);
+    process.removeListener("exit", onProcessExit);
+  });
+}
