@@ -13,7 +13,6 @@ import {
   isCooledBelowThreshold,
   loadConfig,
   matchCommandRule,
-  normalizeStatusBarMode,
   parseThermocapSpec,
   reconcileState,
   releaseFan,
@@ -258,23 +257,10 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     }
   }
 
-  function isCapActive(status?: any): boolean {
-    if (activePolicyName === "off") return false;
-    if (config.thermalAuto?.enabled) return true;
-    return Array.isArray(status?.activeLeases) && status.activeLeases.length > 0;
-  }
-
-  function shouldShowStatusBar(status?: any): boolean {
-    const mode = normalizeStatusBarMode(config.statusBar);
-    if (mode === "always") return true;
-    if (mode === "off") return false;
-    return isCapActive(status);
-  }
-
   function paintFooter(targetCtx: PiContext | undefined, status: any) {
     if (!targetCtx?.ui) return;
     try {
-      if (shouldShowStatusBar(status)) {
+      if (config.statusBar) {
         targetCtx.ui.setStatus?.(
           "thermocap",
           formatFooterText(
@@ -301,12 +287,12 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     paintFooter(targetCtx, status);
 
     const shouldSpin = Boolean(
-      shouldShowStatusBar(status) && status?.ok && getAvgRpm(status) > 0 && targetCtx?.ui
+      config.statusBar && status?.ok && getAvgRpm(status) > 0 && targetCtx?.ui
     );
     if (shouldSpin) {
       if (!spinTimer) {
         spinTimer = setInterval(() => {
-          if (!shouldShowStatusBar(latestStatus) || !latestStatus?.ok || getAvgRpm(latestStatus) <= 0) {
+          if (!config.statusBar || !latestStatus?.ok || getAvgRpm(latestStatus) <= 0) {
             stopSpinTimer();
             return;
           }
@@ -667,7 +653,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       `  /thcap <${range}>  Set CPU/GPU temperature cap (e.g. /thcap ${sample})\n` +
       `  /thcap off       Turn off cap for this session (add --all for all workers)\n` +
       `  /thcap [status]  Show live Fan RPM, CPU/GPU temps, and active cap\n` +
-      `  /thcap bar       Toggle status bar visibility (explicit: always | active | off)\n` +
+      `  /thcap bar       Toggle bottom status bar on/off\n` +
       `  /thcap unit      Switch display unit (°C / °F)\n` +
       `  /thcap help      Show this command reference`
     );
@@ -684,9 +670,8 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       if (lower.startsWith("bar ")) {
         const subPrefix = lower.slice(4).trim();
         const opts: AutocompleteItem[] = [
-          { value: "bar always", label: "bar always", description: "Always show status bar (even when cap is off)" },
-          { value: "bar active", label: "bar active", description: "Show status bar only when cap is active (default)" },
-          { value: "bar off", label: "bar off", description: "Hide status bar completely" },
+          { value: "bar on", label: "bar on", description: "Show bottom status bar" },
+          { value: "bar off", label: "bar off", description: "Hide bottom status bar" },
         ];
         const matched = opts.filter((o) => o.value.slice(4).startsWith(subPrefix));
         return matched.length > 0 ? matched : null;
@@ -720,7 +705,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
             { value: "176", label: "176", description: "Set temperature cap (131-203°F, default 176°F)" },
             { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
             { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
-            { value: "bar", label: "bar", description: "Toggle status bar visibility (always | active | off)" },
+            { value: "bar", label: "bar", description: "Toggle bottom status bar on/off" },
             { value: "unit", label: "unit", description: "Switch temperature unit (°C / °F)" },
             { value: "help", label: "help", description: "Show per-argument usage guide" },
           ]
@@ -728,7 +713,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
             { value: "80", label: "80", description: "Set temperature cap (55-95°C, default 80°C)" },
             { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
             { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
-            { value: "bar", label: "bar", description: "Toggle status bar visibility (always | active | off)" },
+            { value: "bar", label: "bar", description: "Toggle bottom status bar on/off" },
             { value: "unit", label: "unit", description: "Switch temperature unit (°C / °F)" },
             { value: "help", label: "help", description: "Show per-argument usage guide" },
           ];
@@ -784,43 +769,24 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       }
 
       if (sub === "bar") {
-        const currentMode = normalizeStatusBarMode(baseConfig.statusBar);
         const arg = (tokens[1] || "").toLowerCase();
-        const currentlyVisible = shouldShowStatusBar(latestStatus);
-        const capOn = isCapActive(latestStatus);
-        const nextMode =
-          arg === "always" || arg === "on" || arg === "true"
-            ? "always"
-            : arg === "active" || arg === "auto"
-              ? "active"
-              : arg === "off" || arg === "false"
-                ? "off"
-                : !arg
-                  ? currentlyVisible
-                    ? capOn
-                      ? "off"
-                      : "active"
-                    : capOn
-                      ? "active"
-                      : "always"
-                  : null;
-        if (nextMode === null) {
-          notify(
-            `[thermocap] bar is currently "${currentMode}". Use /thcap bar [always|active|off]`
-          );
+        const nextVal =
+          arg === "on" || arg === "true" || arg === "always"
+            ? true
+            : arg === "off" || arg === "false"
+              ? false
+              : !arg
+                ? !baseConfig.statusBar
+                : null;
+        if (nextVal === null) {
+          notify(`[thermocap] bar is currently ${baseConfig.statusBar ? "ON" : "OFF"}. Use /thcap bar [on|off]`);
           return;
         }
-        baseConfig.statusBar = nextMode;
-        updateUserConfig({ statusBar: nextMode });
+        baseConfig.statusBar = nextVal;
+        updateUserConfig({ statusBar: nextVal });
         rebuildEffectiveConfig();
         pollOnce(ctx);
-        const desc =
-          nextMode === "always"
-            ? "always (always visible)"
-            : nextMode === "active"
-              ? "active (visible when cap is ON)"
-              : "off (hidden)";
-        notify(`[thermocap] bar: ${desc} (saved)`);
+        notify(`[thermocap] bar: ${nextVal ? "ON" : "OFF"} (saved)`);
         return;
       }
 
