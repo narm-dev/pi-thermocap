@@ -1,6 +1,6 @@
 {
   "name": "pi-thermocap",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Thermocap: lightweight CPU/GPU thermal cap CLI (`thcap`) + Pi coding agent plugin (zero daemon, zero dependencies)",
   "type": "module",
   "os": [
