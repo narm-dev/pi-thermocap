@@ -133,7 +133,8 @@ Any other model, agent, or shell script can call `thcap` directly:
 | `thcap run [<cap>] [run opts] -- <cmd...>` | Wrap a command with a temperature cap (default `80°C`), auto TTL heartbeat, and auto-release on exit |
 | `thcap off [--json]` | Clear all active caps and return immediately to OS automatic control |
 | `thcap` or `thcap status [--json]` | Read live Fan RPM, CPU/GPU temperatures, and active caps (no `sudo`) |
-| `thcap doctor [--json]` | Run platform backend, sensor, and fan write permission diagnostics |
+| `thcap doctor [--json]` | Run platform backend, sensor, helper version, and fan write permission diagnostics |
+| `thcap version` (`-v`) | Print installed `pi-thermocap` version |
 | `sudo thcap setup` / `uninstall` | Compile & install (or remove) `thermocap-smc` and `/etc/sudoers.d/thermocap-smc` |
 
 - **Cap options (`[opts]`):** `[--ttl <sec>]` (10–3600, default `600`), `[--reason <text>]`, `[--owner-pid <pid>]`, `[--json]`
@@ -242,6 +243,7 @@ Read-only queries (`status`, `sensors`) never use `sudo`.
 - **Fans are spinning at ~1300–1500 RPM even though temperatures are well below the cap (e.g. 50°C with an 80°C cap)**: Check the status bar — `auto ≤80°C` means Thermocap is idle and macOS `thermalmonitord` is spinning the fans on its own (typically after a burst workload until the chassis cools down). Thermocap only takes over when it shows `cap(35%) ≤80°C`.
 - **First spin-up from `0 RPM (system)` takes 5–12 seconds**: Normal on Apple Silicon M3/M4/M5. macOS `thermalmonitord` holds fans in System Mode (Mode 3) and takes several seconds to yield after `Ftst=1`. Subsequent speed changes apply immediately.
 - **MacBook Air / fanless Macs**: `thcap status` and live CPU/GPU temperature monitoring work normally; fan write commands cleanly report `FNum=0`.
+- **Updating to a new release**: run `pi update --extensions` and `npm install -g pi-thermocap@latest`. Check `thcap doctor` — if it reports `Helper version: ... (OUTDATED)`, re-run `sudo thcap setup` to rebuild `thermocap-smc`.
 - **Upgrading local source inside Pi**: `/reload` refreshes `extensions/thermocap.ts`, while changes to `lib/thermocap-core.mjs` or `lib/backends/*` require restarting `pi`. Changes to `native/thermocap_smc.swift` require re-running `sudo thcap setup`.
 
 ---

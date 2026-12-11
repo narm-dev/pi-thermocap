@@ -133,7 +133,8 @@ Pi 안의 모델이 `thermocap` 툴(`status`, `set`, `off`)을 직접 호출할 
 | `thcap run [<상한온도>] [실행 옵션] -- <명령어...>` | 명령 실행 중 목표 온도 상한 방어 (생략 시 기본 `80°C`) + 종료 시 자동 해제 |
 | `thcap off [--json]` | 모든 활성 상한 해제 및 즉시 OS 자동 제어 복귀 |
 | `thcap` 또는 `thcap status [--json]` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 조회 (읽기 전용, `sudo` 불필요) |
-| `thcap doctor [--json]` | 플랫폼 백엔드, 센서 접근, 팬 쓰기 권한 자가진단 |
+| `thcap doctor [--json]` | 플랫폼 백엔드, 센서, 네이티브 헬퍼 버전, 팬 쓰기 권한 자가진단 |
+| `thcap version` (`-v`) | 설치된 `pi-thermocap` 버전 출력 |
 | `sudo thcap setup` / `uninstall` | `thermocap-smc` 컴파일·설치 (또는 제거) 및 `/etc/sudoers.d/thermocap-smc` 관리 |
 
 - **상한 옵션 (`[옵션]`):** `[--ttl <초>]` (10~3600, 기본 `600`), `[--reason <텍스트>]`, `[--owner-pid <pid>]`, `[--json]`
@@ -242,6 +243,7 @@ AppleSMC 팬 키 쓰기는 macOS 구조상 `root` 권한이 필요합니다. `su
 - **80°C 상한인데 50°C에서도 팬이 돌고 있어요**: 상태바 끝을 확인해 보세요. `auto ≤80°C`로 표시되면 thermocap은 개입하지 않은 상태이고 macOS(`thermalmonitord`)가 자체적으로 최소 회전수(~1300–1500rpm)를 유지 중인 것입니다. thermocap이 직접 팬을 제어할 때는 `cap(35%) ≤80°C`처럼 표시됩니다.
 - **`0 RPM (system)`에서 처음 팬을 깨울 때 5~12초 걸려요**: Apple Silicon M3/M4/M5 정상 동작입니다. `thermalmonitord`가 Mode 3(System)에서 제어권을 넘기는 데 몇 초가 걸리며, 한 번 깨어난 뒤의 속도 변경은 즉시 반영됩니다.
 - **MacBook Air 등 팬 없는 모델**: `thcap status`와 실시간 CPU/GPU 온도 모니터링은 정상 동작하며, 팬 쓰기 명령만 `FNum=0` 안내를 반환합니다.
+- **새 버전 업데이트**: `pi update --extensions`와 `npm install -g pi-thermocap@latest` 실행 후 `thcap doctor`를 확인하세요. `Helper version: ... (OUTDATED)`가 뜨면 `sudo thcap setup`으로 `thermocap-smc`를 재컴파일하면 됩니다.
 - **로컬 소스 수정 후 반영**: `extensions/thermocap.ts`만 바꿨을 땐 Pi에서 `/reload`, `lib/thermocap-core.mjs`·`lib/backends/*` 변경 시엔 Pi 재시작, `native/thermocap_smc.swift` 변경 시엔 `sudo thcap setup`을 실행하세요.
 
 ---
