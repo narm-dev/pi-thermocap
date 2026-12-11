@@ -10,7 +10,7 @@
 
 ## 주요 특징
 
-- **오직 목표 상한 온도(Thermocap)에 집중**: 수동 `%` 속도나 RPM 설정 없이 목표 온도만 지정(`thcap 80`, `thcap run 80 -- ...`, `pi --thermocap 80`, `/thcap 80`)하면, EMA 스파이크 필터링과 5% 단위 부드러운 연속 램프(`T-8°C→20%` ~ `T→100%`)로 조용히 대응하고 식으면 OS `auto`로 복귀합니다.
+- **오직 목표 상한 온도(Thermocap)에 집중**: 수동 `%` 속도나 RPM 설정 없이 목표 온도만 지정(`thcap 80`, `thcap run 80 -- ...`, `pi --thermocap 80`, `/thcap 80`)하면, EMA 스파이크 필터링과 5% 단위 부드러운 연속 램프(`T-6°C→15%` ~ `T→100%`)로 조용히 대응하고 식으면 OS `auto`로 복귀합니다.
 - **상주 데몬 0개 · 외부 의존성 0개**: macOS에서는 포함된 Swift 소스(`native/thermocap_smc.swift`)를 로컬 맥에서 직접 컴파일(`/Library/PrivilegedHelperTools/thermocap-smc`, 약 170KB)하고 `/etc/sudoers.d/thermocap-smc` 1줄만 허용합니다.
 - **크로스플랫폼 백엔드 추상화**: OS 무관 코어(`lib/thermocap-core.mjs`)와 하드웨어 드라이버(`lib/backends/darwin-smc.mjs`)를 분리해, 추후 Linux(`hwmon`)·Windows(`NVML`/브릿지) 백엔드를 쉽게 추가할 수 있는 구조입니다.
 - **Apple Silicon M1~M6 (`Ftst` 언락)**: M4 Pro(`Mac16,7`) 실기기 검증 완료 — 0 RPM `system` 모드(Mode 3) 해제 및 종료/`auto` 시 macOS 기본 제어 복구.
@@ -83,15 +83,15 @@ pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}
 
 ### 목표 상한 온도 및 내장 정책
 
-모든 상한 온도와 내장 정책은 CPU·GPU 공통 부드러운 연속 커브(`T-8°C→20%` → `T-4°C→60%` → `T→100%`, 5% 단위, EMA 스파이크 필터링, `5°C` 히스테리시스, 상향 `+10%/3초` · 하향 `-5%/8초` · 종료 대기 `15초`)로 통일되어 동작합니다:
+모든 상한 온도와 내장 정책은 CPU·GPU 공통 부드러운 연속 커브(`T-6°C→15%` → `T-3°C→45%` → `T→100%`, 5% 단위, EMA 스파이크 필터링, `5°C` 히스테리시스, `1°C` 하강 데드밴드, 상향 `+10%/3초` · 하향 `-5%/8초` · 종료 대기 `15초`)로 통일되어 동작합니다:
 
 | `--thermocap` / `/thcap` 값 | 목표 상한 | 부드러운 냉각 커브 (CPU · GPU 공통) | 자동 복귀 |
 |---|---|---|---|
-| `<T>` (55~95°C / 131~203°F) | `≤ T` | `T-8°C→20%`, `T-4°C→60%`, `T→100%` | `min(48°C, T-10°C)` |
-| `silent` (`quiet`) | `≤ 90°C` | `82°C→20%`, `86°C→60%`, `90°C→100%` (`autoHook` 꺼짐) | ≤ 50°C |
-| `balanced` (기본값) | `≤ 80°C` | `72°C→20%`, `76°C→60%`, `80°C→100%` | ≤ 48°C |
-| `llm-serve` (`llm`) | `≤ 75°C` | `67°C→20%`, `71°C→60%`, `75°C→100%` | ≤ 48°C |
-| `max-cool` (`max`) | `≤ 65°C` | `57°C→20%`, `61°C→60%`, `65°C→100%` | ≤ 48°C |
+| `<T>` (55~95°C / 131~203°F) | `≤ T` | `T-6°C→15%`, `T-3°C→45%`, `T→100%` | `min(48°C, T-10°C)` |
+| `silent` (`quiet`) | `≤ 90°C` | `84°C→15%`, `87°C→45%`, `90°C→100%` (`autoHook` 꺼짐) | ≤ 50°C |
+| `balanced` (기본값) | `≤ 80°C` | `74°C→15%`, `77°C→45%`, `80°C→100%` | ≤ 48°C |
+| `llm-serve` (`llm`) | `≤ 75°C` | `69°C→15%`, `72°C→45%`, `75°C→100%` | ≤ 48°C |
+| `max-cool` (`max`) | `≤ 65°C` | `59°C→15%`, `62°C→45%`, `65°C→100%` | ≤ 48°C |
 | `off` | OFF | OFF (세션 제어 끔) | — |
 
 *냉각은 CPU·GPU **둘 중 하나라도** 기준을 넘으면 시작(`OR`), 평소 온도가 낮을 땐 무소음 유지, 자동 복귀는 **둘 다** 식었을 때만 실행(`AND`)됩니다.*
@@ -146,7 +146,7 @@ thcap run 80 --cooldown 45 -- ollama run qwen2.5:32b
 # 2) 기본 상한 온도(80°C)로 무거운 빌드 감싸기
 thcap run -- cargo build --release
 
-# 3) 단독 목표 온도 상한 설정 (72°C 미만 무소음 → 20%~100% 부드러운 연속 램프, TTL 후 자동 만료)
+# 3) 단독 목표 온도 상한 설정 (74°C 미만 무소음 → 15%~100% 부드러운 연속 램프, TTL 후 자동 만료)
 thcap 80 --ttl 600 --reason "mlx_lm"
 
 # 4) 현재 상태 + CPU/GPU 온도 JSON 조회 (읽기 전용, sudo 불필요)
@@ -185,13 +185,13 @@ thcap off
     "hysteresisC": 5,
     "autoRevertBelowC": 48,
     "gpuSteps": [
-      { "tempC": 72, "percent": 20 },
-      { "tempC": 76, "percent": 60 },
+      { "tempC": 74, "percent": 15 },
+      { "tempC": 77, "percent": 45 },
       { "tempC": 80, "percent": 100 }
     ],
     "cpuSteps": [
-      { "tempC": 72, "percent": 20 },
-      { "tempC": 76, "percent": 60 },
+      { "tempC": 74, "percent": 15 },
+      { "tempC": 77, "percent": 45 },
       { "tempC": 80, "percent": 100 }
     ]
   }
