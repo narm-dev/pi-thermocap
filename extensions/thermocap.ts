@@ -571,7 +571,8 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
   // 3. Slash Command (`/thcap`)
   // ---------------------------------------------------------------------------
   pi.registerCommand("thcap", {
-    description: "CPU/GPU thermal cap: /thcap [80 | off | status | bar | unit]",
+    description:
+      "Keep CPU/GPU below a target temperature (auto fan control): /thcap <55-95> | off | status | bar | unit",
     handler: async (rawArgs, ctx) => {
       if (ctx) ensurePolling(ctx);
       const tokens = (rawArgs || "").trim().split(/\s+/).filter(Boolean);
