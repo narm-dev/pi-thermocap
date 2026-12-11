@@ -16,7 +16,7 @@
 - **Apple Silicon M1~M6 (`Ftst` 언락)**: M4 Pro(`Mac16,7`) 실기기 검증 완료 — 0 RPM `system` 모드(Mode 3) 해제 및 종료/`auto` 시 macOS 기본 제어 복구.
 - **`exelban/stats`와 동일한 CPU / GPU 온도**: 칩 세대(M1~M6)를 자동 감지해 `Stats`와 동일한 코어 평균 온도 및 **1초 갱신 주기**로 동작합니다.
 - **Pi 네이티브 `--thermocap` 플래그**: 클로드(Claude Code)·Codex 같은 바깥 LLM이 `pi`를 호출할 때 글로벌 설정을 건드리지 않고 세션 한정 목표 온도·정책(`--thermocap 80`, `--thermocap llm-serve`, `--thermocap off`, JSON)을 바로 넘길 수 있습니다.
-- **Pi 하단 상태바**: 정지 시 `🧊 0rpm`, 구동 시 `🌀 2400rpm` · `CPU 42°C | GPU 44°C (<=80°C)` 실시간 표시 (섭씨/화씨 전환 및 `/thcap bar` 토글 지원).
+- **Pi 하단 상태바**: 정지 시 `◦ 0rpm`, 구동 시 브레일 회전 `⠋⠙⠹⠸⠼⠴⠦⠧` · `CPU 42°C | GPU 44°C (auto · <=80°C)` 실시간 표시 (macOS `auto` vs thermocap 개입 `%` 구분, 섭씨/화씨 전환 및 `/thcap bar` 토글 지원).
 - **2중 하드웨어 고열 안전장치**: 고온에서 냉각이 부족해지는 사고를 원천 차단(`80°C↑→최소 70%`, `90°C↑/피크 98°C↑→강제 100%`)하고, 쓰기 실패 시 즉시 `auto`로 롤백합니다.
 - **다중 에이전트 리스 중재 & 크래시 안전 워치독**: 여러 모델·터미널이 동시에 써도 원자적 파일 락(`~/Library/Caches/thermocap/state.json`)으로 안전하게 공유되며, Pi 종료·강제 종료 시 자동으로 `auto` 복귀합니다.
 - **Stats 앱 공존**: `exelban/stats`는 메뉴바 모니터링 전용으로 그대로 함께 사용할 수 있습니다 (Stats 설정에서 Fan Control만 비활성화).
@@ -103,7 +103,7 @@ pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}
 | `/thcap` 또는 `/thcap status` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 확인 |
 | `/thcap <상한온도>` (예: `/thcap 80`) | 현재 설정 단위 기준 목표 상한 온도 자동 방어 (55~95°C / 131~203°F) |
 | `/thcap off` (`--all`) | 현재 세션 상한 끄기 (멀티 워커 안전; `--all`은 전체 워커 초기화) |
-| `/thcap bar` (`on` \| `off`) | 하단 상태바(`🧊`/`🌀`) 토글 (설정 저장) |
+| `/thcap bar` (`on` \| `off`) | 하단 상태바(`◦`/`⠋`) 토글 (설정 저장) |
 | `/thcap unit` (`c` \| `f`) | 섭씨(`°C`) / 화씨(`°F`) 표시 전환 (설정 저장) |
 | `/thcap help` | 인자별 사용법 안내 출력 |
 

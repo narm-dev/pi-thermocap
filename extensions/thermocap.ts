@@ -82,15 +82,27 @@ function resolveCtx(onUpdateOrCtx: unknown, maybeCtx?: PiContext): PiContext | u
   return undefined;
 }
 
+const BRAILLE_SPIN_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"];
+
+function getAvgRpm(status: any): number {
+  const fans = status?.fans || [];
+  if (fans.length === 0) return 0;
+  return Math.round(fans.reduce((acc: number, f: any) => acc + (f.currentRpm || 0), 0) / fans.length);
+}
+
 function formatModeBadge(
+  effectiveTarget: string | undefined,
   policyName: string | null,
   defaultCapC: number,
   tempUnit: string,
   thermalEnabled: boolean
 ): string {
-  if (policyName) return `(${policyName})`;
-  if (!thermalEnabled) return "(off)";
-  return `(<=${formatTemp(defaultCapC, tempUnit, 0)})`;
+  if (policyName === "off" || (!policyName && !thermalEnabled)) {
+    return "(off)";
+  }
+  const capLabel = policyName || `<=${formatTemp(defaultCapC, tempUnit, 0)}`;
+  const stateLabel = effectiveTarget && effectiveTarget !== "auto" ? effectiveTarget : "auto";
+  return `(${stateLabel} · ${capLabel})`;
 }
 
 function formatFooterText(
@@ -98,21 +110,18 @@ function formatFooterText(
   tempUnit = "C",
   policyName: string | null = null,
   defaultCapC = DEFAULT_CAP_C,
-  thermalEnabled = true
+  thermalEnabled = true,
+  spinTick = 0
 ): string {
   if (!status?.ok) {
-    return "⚠️ fan: offline";
+    return "× fan: offline";
   }
-  const fans = status.fans || [];
-  const avgRpm =
-    fans.length > 0
-      ? Math.round(fans.reduce((acc: number, f: any) => acc + (f.currentRpm || 0), 0) / fans.length)
-      : 0;
+  const avgRpm = getAvgRpm(status);
   const cpu = formatTemp(status.thermal?.cpuTempC, tempUnit, 0);
   const gpu = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
-  const icon = avgRpm > 0 ? "🌀" : "🧊";
+  const icon = avgRpm > 0 ? BRAILLE_SPIN_FRAMES[spinTick % BRAILLE_SPIN_FRAMES.length] : "◦";
 
-  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} ${formatModeBadge(policyName, defaultCapC, tempUnit, thermalEnabled)}`;
+  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
 }
 
 function shortLeaseLabel(id: string): string {
@@ -139,7 +148,10 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
   if (process.env.THERMOCAP_THERMAL_AUTO === "0") config.thermalAuto.enabled = false;
 
   let latestCtx: PiContext | undefined;
+  let latestStatus: any = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let spinTimer: ReturnType<typeof setInterval> | null = null;
+  let spinTick = 0;
   let pollInFlight = false;
   let currentThermalPercent = 0;
   const thermalController = createThermalController({ alpha: 0.25 });
@@ -227,8 +239,14 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     }
   }
 
-  function renderUI(ctx: PiContext | undefined, status: any) {
-    const targetCtx = ctx || latestCtx;
+  function stopSpinTimer() {
+    if (spinTimer) {
+      clearInterval(spinTimer);
+      spinTimer = null;
+    }
+  }
+
+  function paintFooter(targetCtx: PiContext | undefined, status: any) {
     if (!targetCtx?.ui) return;
     try {
       if (config.statusBar) {
@@ -239,7 +257,8 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
             config.tempUnit,
             activePolicyName,
             Number(config.defaultCapC ?? DEFAULT_CAP_C),
-            Boolean(config.thermalAuto?.enabled)
+            Boolean(config.thermalAuto?.enabled),
+            spinTick
           )
         );
       } else {
@@ -247,6 +266,32 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       }
     } catch {
       // ignore in headless mode
+    }
+  }
+
+  function renderUI(ctx: PiContext | undefined, status: any) {
+    if (ctx) latestCtx = ctx;
+    latestStatus = status;
+    const targetCtx = ctx || latestCtx;
+    paintFooter(targetCtx, status);
+
+    const shouldSpin = Boolean(config.statusBar && status?.ok && getAvgRpm(status) > 0 && targetCtx?.ui);
+    if (shouldSpin) {
+      if (!spinTimer) {
+        spinTimer = setInterval(() => {
+          if (!config.statusBar || !latestStatus?.ok || getAvgRpm(latestStatus) <= 0) {
+            stopSpinTimer();
+            return;
+          }
+          spinTick = (spinTick + 1) % BRAILLE_SPIN_FRAMES.length;
+          paintFooter(latestCtx, latestStatus);
+        }, 120);
+        if (typeof (spinTimer as any).unref === "function") {
+          (spinTimer as any).unref();
+        }
+      }
+    } else {
+      stopSpinTimer();
     }
   }
 
@@ -393,6 +438,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
   }
 
   function stopPolling() {
+    stopSpinTimer();
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -744,14 +790,14 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
           .map((f: any) => `Fan${f.index}: ${f.currentRpm}rpm (${f.percent}%, ${f.modeName})`)
           .join(" | ");
         const t = res.thermal || {};
-        const leases = (res.activeLeases || [])
+        const activeItems = (res.activeLeases || [])
           .map((l: any) => `${shortLeaseLabel(l.id)} ${l.mode} (${l.remainingSec}s)`)
           .join(", ");
         const capLabel = activePolicyName || `<=${formatTemp(config.defaultCapC ?? DEFAULT_CAP_C, config.tempUnit, 0)}`;
         notify(
           `[thermocap] cap=${capLabel} | target=${res.effectiveTarget} | CPU ${formatTemp(t.cpuTempC, config.tempUnit, 1)} | GPU ${formatTemp(t.gpuTempC, config.tempUnit, 1)}\n` +
             `  ${fanLines}\n` +
-            `  leases: ${leases || "none"}`
+            `  active: ${activeItems || "none (OS auto)"}`
         );
         return;
       }

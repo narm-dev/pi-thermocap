@@ -16,7 +16,7 @@ Built for local LLM serving (`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash
 - **Apple Silicon M1–M6 (`Ftst` unlock)**: tested on MacBook Pro M4 Pro (`Mac16,7`), waking cleanly from 0 RPM `system` mode (Mode 3) and restoring native macOS control on exit/`auto`.
 - **`exelban/stats`-aligned CPU & GPU temperatures**: auto-detects Apple Silicon generation (M1–M6) and reads matching per-core CPU & GPU averages every 1 second.
 - **Native `pi --thermocap` CLI flag**: outer orchestrators (Claude Code, Codex, scripts) can pass a per-session temperature cap or thermal curve (`--thermocap 80`, `--thermocap llm-serve`, `--thermocap off`, or JSON) directly to `pi` without wrapping `pi` or polluting `--mode json` stdout.
-- **Pi TUI live status bar**: `🧊 0rpm · CPU 42°C | GPU 44°C (<=80°C)` (`🧊` when idle, `🌀` when spinning, `°C` or `°F`), toggleable with `/thcap bar`.
+- **Pi TUI live status bar**: `◦ 0rpm · CPU 42°C | GPU 44°C (auto · <=80°C)` (`◦` when idle, smooth Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧` when spinning, shows `auto` vs active `%` alongside target cap, `°C` or `°F`), toggleable with `/thcap bar`.
 - **2-layer hardware thermal safety guardrails**: refuses to starve cooling at high temperatures (`>= 80°C` min 70%, `>= 90°C` / peak `>= 98°C` forced 100%), plus automatic rollback on write failures.
 - **Multi-agent lease arbitration & crash-safe watchdog**: multiple concurrent agents/terminals share thermal cap leases safely via atomic lockfiles (`~/Library/Caches/thermocap/state.json`), and crashed/exited sessions revert cleanly to `auto`.
 - **Coexists with `exelban/stats`**: keep Stats running for menu-bar monitoring (disable Fan Control inside Stats settings).
@@ -103,7 +103,7 @@ Every temperature cap and built-in policy uses one unified smooth linear curve (
 | `/thcap` or `/thcap status` | Show live Fan RPM, CPU/GPU averages, active cap, and leases |
 | `/thcap <cap>` (e.g. `/thcap 80`) | Hold CPU & GPU below target temperature in current unit (55–95°C / 131–203°F) |
 | `/thcap off` (`--all`) | Turn off this session's cap (multi-worker safe; `--all` clears all workers) |
-| `/thcap bar` (`on` \| `off`) | Toggle bottom status bar (`🧊`/`🌀`) on/off (saved) |
+| `/thcap bar` (`on` \| `off`) | Toggle bottom status bar (`◦`/`⠋`) on/off (saved) |
 | `/thcap unit` (`c` \| `f`) | Toggle Celsius (`°C`) / Fahrenheit (`°F`) display (saved) |
 | `/thcap help` | Show per-argument command reference |
 

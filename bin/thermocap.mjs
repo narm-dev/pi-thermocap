@@ -118,9 +118,9 @@ function formatStatusHuman(res) {
     }
   }
   if (res.activeLeases.length === 0) {
-    lines.push("Active leases: none");
+    lines.push("Active caps: none (OS auto)");
   } else {
-    lines.push(`Active leases (${res.activeLeases.length}):`);
+    lines.push(`Active caps (${res.activeLeases.length}):`);
     for (const l of res.activeLeases) {
       const tag = l.cooldown ? "cooldown" : "active";
       const reason = l.reason ? ` — ${l.reason}` : "";
@@ -149,12 +149,12 @@ function formatMutationHuman(actionName, res) {
   }
   if (res.activeLeases && res.activeLeases.length > 0) {
     lines.push(
-      `Active leases: ${res.activeLeases
+      `Active caps: ${res.activeLeases
         .map((l) => `${l.id}(${l.mode}, ${l.remainingSec}s)`)
         .join(", ")}`
     );
   } else {
-    lines.push("Active leases: none (macOS automatic control)");
+    lines.push("Active caps: none (OS auto)");
   }
   return lines.join("\n");
 }
