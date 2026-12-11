@@ -109,11 +109,11 @@ function formatModeBadge(
   thermalEnabled: boolean
 ): string {
   if (policyName === "off" || (!policyName && !thermalEnabled)) {
-    return "(off)";
+    return "off";
   }
   const capLabel = formatCompactCapLabel(policyName, defaultCapC, tempUnit);
   const stateLabel = effectiveTarget && effectiveTarget !== "auto" ? effectiveTarget : "auto";
-  return `(${stateLabel} ${capLabel})`;
+  return `${stateLabel} ${capLabel}`;
 }
 
 function formatFooterText(
@@ -132,7 +132,7 @@ function formatFooterText(
   const cpu = formatTemp(status.thermal?.cpuTempC, tempUnit, 0);
   const gpu = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
 
-  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
+  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} · ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
 }
 
 function shortLeaseLabel(id: string): string {
