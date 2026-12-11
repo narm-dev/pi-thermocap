@@ -100,9 +100,9 @@ Every temperature cap and built-in policy uses one unified smooth linear curve (
 
 | Command | Description |
 |---|---|
-| `/thcap` or `/thcap status` | Show live Fan RPM, CPU/GPU averages, active cap, and active control state (`active:`) |
 | `/thcap <cap>` (e.g. `/thcap 80`) | Hold CPU & GPU below target temperature in current unit (55–95°C / 131–203°F) |
 | `/thcap off` (`--all`) | Turn off this session's cap (multi-worker safe; `--all` clears all workers) |
+| `/thcap` or `/thcap status` | Show live Fan RPM, CPU/GPU averages, active cap, and active control state (`active:`) |
 | `/thcap bar` (`always` \| `active` \| `off`) | Toggle status bar visibility immediately (default `active`: cap-ON only; saved) |
 | `/thcap unit` (`c` \| `f`) | Toggle Celsius (`°C`) / Fahrenheit (`°F`) display (saved) |
 | `/thcap help` | Show per-argument command reference |
@@ -129,12 +129,12 @@ Any other model, agent, or shell script can call `thcap` directly:
 
 | Command | Description |
 |---|---|
-| `sudo thcap setup` / `uninstall` | Compile & install (or remove) `thermocap-smc` and `/etc/sudoers.d/thermocap-smc` |
 | `thcap <cap> [opts]` | Hold CPU & GPU below target temperature (current unit, 55–95°C; default TTL `600s`) |
 | `thcap run [<cap>] [run opts] -- <cmd...>` | Wrap a command with a temperature cap (default `80°C`), auto TTL heartbeat, and auto-release on exit |
 | `thcap off [--json]` | Clear all active caps and return immediately to OS automatic control |
 | `thcap status [--json]` | Read live Fan RPM, CPU/GPU temperatures, and active caps (no `sudo`) |
 | `thcap doctor [--json]` | Run platform backend, sensor, and fan write permission diagnostics |
+| `sudo thcap setup` / `uninstall` | Compile & install (or remove) `thermocap-smc` and `/etc/sudoers.d/thermocap-smc` |
 
 - **Cap options (`[opts]`):** `[--ttl <sec>]` (10–3600, default `600`), `[--reason <text>]`, `[--owner-pid <pid>]`, `[--json]`
 - **Run options (`[run opts]`):** `[--ttl <sec>]` (default `900`), `[--cooldown <sec>]` (0–300, default `30`), `[--reason <text>]`

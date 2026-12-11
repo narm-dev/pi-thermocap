@@ -100,9 +100,9 @@ pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}
 
 | 명령어 | 설명 |
 |---|---|
-| `/thcap` 또는 `/thcap status` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 및 제어 상태(`active:`) 확인 |
 | `/thcap <상한온도>` (예: `/thcap 80`) | 현재 설정 단위 기준 목표 상한 온도 자동 방어 (55~95°C / 131~203°F) |
 | `/thcap off` (`--all`) | 현재 세션 상한 끄기 (멀티 워커 안전; `--all`은 전체 워커 초기화) |
+| `/thcap` 또는 `/thcap status` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 및 제어 상태(`active:`) 확인 |
 | `/thcap bar` (`always` \| `active` \| `off`) | 상태바 표시/숨김 즉시 토글 (기본 `active`: 제한 ON 시만; 설정 저장) |
 | `/thcap unit` (`c` \| `f`) | 섭씨(`°C`) / 화씨(`°F`) 표시 전환 (설정 저장) |
 | `/thcap help` | 인자별 사용법 안내 출력 |
@@ -129,12 +129,12 @@ Pi 안의 모델이 `thermocap` 툴(`status`, `set`, `off`)을 직접 호출할 
 
 | 명령어 | 설명 |
 |---|---|
-| `sudo thcap setup` / `uninstall` | `thermocap-smc` 컴파일·설치 (또는 제거) 및 `/etc/sudoers.d/thermocap-smc` 관리 |
 | `thcap <상한온도> [옵션]` | 목표 상한 온도 방어 (현재 단위 기준, 55~95°C; 기본 TTL `600초`) |
 | `thcap run [<상한온도>] [실행 옵션] -- <명령어...>` | 명령 실행 중 목표 온도 상한 방어 (생략 시 기본 `80°C`) + 종료 시 자동 해제 |
 | `thcap off [--json]` | 모든 활성 상한 해제 및 즉시 OS 자동 제어 복귀 |
 | `thcap status [--json]` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 조회 (읽기 전용, `sudo` 불필요) |
 | `thcap doctor [--json]` | 플랫폼 백엔드, 센서 접근, 팬 쓰기 권한 자가진단 |
+| `sudo thcap setup` / `uninstall` | `thermocap-smc` 컴파일·설치 (또는 제거) 및 `/etc/sudoers.d/thermocap-smc` 관리 |
 
 - **상한 옵션 (`[옵션]`):** `[--ttl <초>]` (10~3600, 기본 `600`), `[--reason <텍스트>]`, `[--owner-pid <pid>]`, `[--json]`
 - **실행 옵션 (`[실행 옵션]`):** `[--ttl <초>]` (기본 `900`), `[--cooldown <초>]` (0~300, 기본 `30`), `[--reason <텍스트>]`

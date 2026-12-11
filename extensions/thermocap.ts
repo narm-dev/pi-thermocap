@@ -717,8 +717,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
 
       const items: AutocompleteItem[] = isF
         ? [
-            { value: "176", label: "176", description: "Set balanced temperature cap (176°F / 80°C)" },
-            { value: "167", label: "167", description: "Set cooler cap for sustained LLM serving (167°F / 75°C)" },
+            { value: "176", label: "176", description: "Set temperature cap (131-203°F, default 176°F)" },
             { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
             { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
             { value: "bar", label: "bar", description: "Toggle status bar visibility (always | active | off)" },
@@ -726,8 +725,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
             { value: "help", label: "help", description: "Show per-argument usage guide" },
           ]
         : [
-            { value: "80", label: "80", description: "Set balanced temperature cap (55-95°C, default 80°C)" },
-            { value: "75", label: "75", description: "Set cooler cap for sustained LLM serving (75°C)" },
+            { value: "80", label: "80", description: "Set temperature cap (55-95°C, default 80°C)" },
             { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
             { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
             { value: "bar", label: "bar", description: "Toggle status bar visibility (always | active | off)" },
