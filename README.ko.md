@@ -81,16 +81,18 @@ pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}
 
 `pi` 세션이 종료되면 해당 세션이 소유한 리스만 즉시 해제되며, 다른 에이전트 리스가 없으면 바로 OS `auto`로 복귀합니다.
 
-### 목표 상한 온도 및 내장 온도 커브 정책
+### 목표 상한 온도 및 내장 정책
 
-| `--thermocap` / `/thcap` 값 | GPU 커브 | CPU 커브 | 자동 복귀 |
+모든 상한 온도와 내장 정책은 CPU·GPU 공통 단일 3단계 규칙(`T-6°C→45%`, `T-3°C→70%`, `T→100%`)으로 통일되어 동작합니다:
+
+| `--thermocap` / `/thcap` 값 | 목표 상한 | 냉각 커브 (CPU · GPU 공통) | 자동 복귀 |
 |---|---|---|---|
-| `<T>` (55~95°C / 131~203°F) | `T-6°C→45%`, `T-3°C→70%`, `T→100%` | GPU와 동일 | `min(48°C, T-9°C)` |
-| `silent` (`quiet`) | 78°C→55%, 88°C→90% | 85°C→60%, 93°C→95% | ≤ 50°C |
-| `balanced` (기본값) | 70°C→70%, 80°C→100% | 80°C→70%, 90°C→100% | ≤ 48°C |
-| `llm-serve` (`llm`) | 65°C→80%, 75°C→100% | 75°C→75%, 85°C→100% | ≤ 48°C |
-| `max-cool` (`max`) | 55°C→85%, 65°C→100% | 65°C→85%, 75°C→100% | ≤ 48°C |
-| `off` | OFF (세션 제어 끔) | OFF | — |
+| `<T>` (55~95°C / 131~203°F) | `≤ T` | `T-6°C→45%`, `T-3°C→70%`, `T→100%` | `min(48°C, T-9°C)` |
+| `silent` (`quiet`) | `≤ 90°C` | `84°C→45%`, `87°C→70%`, `90°C→100%` (`autoHook` 꺼짐) | ≤ 50°C |
+| `balanced` (기본값) | `≤ 80°C` | `74°C→45%`, `77°C→70%`, `80°C→100%` | ≤ 48°C |
+| `llm-serve` (`llm`) | `≤ 75°C` | `69°C→45%`, `72°C→70%`, `75°C→100%` | ≤ 48°C |
+| `max-cool` (`max`) | `≤ 65°C` | `59°C→45%`, `62°C→70%`, `65°C→100%` | ≤ 48°C |
+| `off` | OFF | OFF (세션 제어 끔) | — |
 
 *냉각은 CPU·GPU **둘 중 하나라도** 기준을 넘으면 시작(`OR`), 평소 온도가 낮을 땐 무소음 유지, 자동 복귀는 **둘 다** 식었을 때만 실행(`AND`)됩니다.*
 
@@ -172,15 +174,17 @@ thcap off
   "defaultTtlSec": 600,
   "thermalAuto": {
     "enabled": true,
-    "hysteresisC": 5,
+    "hysteresisC": 3,
     "autoRevertBelowC": 48,
     "gpuSteps": [
-      { "tempC": 70, "percent": 70 },
+      { "tempC": 74, "percent": 45 },
+      { "tempC": 77, "percent": 70 },
       { "tempC": 80, "percent": 100 }
     ],
     "cpuSteps": [
-      { "tempC": 80, "percent": 70 },
-      { "tempC": 90, "percent": 100 }
+      { "tempC": 74, "percent": 45 },
+      { "tempC": 77, "percent": 70 },
+      { "tempC": 80, "percent": 100 }
     ]
   }
 }

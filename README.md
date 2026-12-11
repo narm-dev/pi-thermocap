@@ -83,14 +83,16 @@ When `pi` exits, all leases owned by that session are released immediately (rest
 
 ### Target Temperature Caps & Built-in Thermal Policies
 
-| `--thermocap` / `/thcap` value | GPU curve | CPU curve | Auto-revert |
+Every temperature cap and built-in policy follows one unified 3-stage ramp rule (`T-6°C→45%`, `T-3°C→70%`, `T→100%`) for both CPU and GPU:
+
+| `--thermocap` / `/thcap` value | Target cap | Ramp curve (CPU & GPU) | Auto-revert |
 |---|---|---|---|
-| `<T>` (55–95°C / 131–203°F) | `T-6°C→45%`, `T-3°C→70%`, `T→100%` | Same as GPU | `min(48°C, T-9°C)` |
-| `silent` (`quiet`) | 78°C→55%, 88°C→90% | 85°C→60%, 93°C→95% | ≤ 50°C |
-| `balanced` (default) | 70°C→70%, 80°C→100% | 80°C→70%, 90°C→100% | ≤ 48°C |
-| `llm-serve` (`llm`) | 65°C→80%, 75°C→100% | 75°C→75%, 85°C→100% | ≤ 48°C |
-| `max-cool` (`max`) | 55°C→85%, 65°C→100% | 65°C→85%, 75°C→100% | ≤ 48°C |
-| `off` | OFF (session control disabled) | OFF | — |
+| `<T>` (55–95°C / 131–203°F) | `≤ T` | `T-6°C→45%`, `T-3°C→70%`, `T→100%` | `min(48°C, T-9°C)` |
+| `silent` (`quiet`) | `≤ 90°C` | `84°C→45%`, `87°C→70%`, `90°C→100%` (`autoHook` off) | ≤ 50°C |
+| `balanced` (default) | `≤ 80°C` | `74°C→45%`, `77°C→70%`, `80°C→100%` | ≤ 48°C |
+| `llm-serve` (`llm`) | `≤ 75°C` | `69°C→45%`, `72°C→70%`, `75°C→100%` | ≤ 48°C |
+| `max-cool` (`max`) | `≤ 65°C` | `59°C→45%`, `62°C→70%`, `65°C→100%` | ≤ 48°C |
+| `off` | OFF | OFF (session control disabled) | — |
 
 *Cooling activates when **either** CPU or GPU crosses a threshold (`OR`), stays completely silent when below the curve, and auto-reverts only when **both** CPU and GPU cool down (`AND`).*
 
@@ -172,15 +174,17 @@ Example `~/.pi/agent/thermocap.json`:
   "defaultTtlSec": 600,
   "thermalAuto": {
     "enabled": true,
-    "hysteresisC": 5,
+    "hysteresisC": 3,
     "autoRevertBelowC": 48,
     "gpuSteps": [
-      { "tempC": 70, "percent": 70 },
+      { "tempC": 74, "percent": 45 },
+      { "tempC": 77, "percent": 70 },
       { "tempC": 80, "percent": 100 }
     ],
     "cpuSteps": [
-      { "tempC": 80, "percent": 70 },
-      { "tempC": 90, "percent": 100 }
+      { "tempC": 74, "percent": 45 },
+      { "tempC": 77, "percent": 70 },
+      { "tempC": 80, "percent": 100 }
     ]
   }
 }
