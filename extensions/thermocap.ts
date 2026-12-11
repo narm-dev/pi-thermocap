@@ -13,6 +13,7 @@ import {
   isCooledBelowThreshold,
   loadConfig,
   matchCommandRule,
+  normalizeStatusBarMode,
   parseThermocapSpec,
   reconcileState,
   releaseFan,
@@ -83,11 +84,48 @@ function resolveCtx(onUpdateOrCtx: unknown, maybeCtx?: PiContext): PiContext | u
 }
 
 const BRAILLE_SPIN_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"];
+const FAN_BAR_WIDTH = 5;
 
 function getAvgRpm(status: any): number {
   const fans = status?.fans || [];
   if (fans.length === 0) return 0;
   return Math.round(fans.reduce((acc: number, f: any) => acc + (f.currentRpm || 0), 0) / fans.length);
+}
+
+function formatFanBar(status: any, width = FAN_BAR_WIDTH): string {
+  const fans = status?.fans || [];
+  const avgRpm = getAvgRpm(status);
+  if (fans.length === 0 || avgRpm <= 0) {
+    return "░".repeat(width);
+  }
+  const maxRpms = fans.map((f: any) => Number(f.maxRpm || 0)).filter((v: number) => v > 0);
+  const avgMaxRpm =
+    maxRpms.length > 0
+      ? maxRpms.reduce((acc: number, v: number) => acc + v, 0) / maxRpms.length
+      : 5500;
+  const ratio = Math.max(0, Math.min(1, avgRpm / avgMaxRpm));
+  const filled = Math.max(1, Math.min(width, Math.round(ratio * width)));
+  return "▓".repeat(filled) + "░".repeat(width - filled);
+}
+
+function formatCompactTempNum(celsius: unknown, unit = "C"): string {
+  if (typeof celsius !== "number" || !Number.isFinite(celsius)) return "--";
+  const isF = String(unit || "C").toUpperCase() === "F";
+  const val = isF ? (celsius * 9) / 5 + 32 : celsius;
+  return String(Math.round(val));
+}
+
+function formatCompactCapLabel(
+  policyName: string | null,
+  defaultCapC: number,
+  tempUnit: string
+): string {
+  if (policyName) {
+    const m = policyName.match(/^(?:<=|≤)(\d+)/);
+    if (m) return `≤${m[1]}`;
+    return policyName;
+  }
+  return `≤${formatCompactTempNum(defaultCapC, tempUnit)}`;
 }
 
 function formatModeBadge(
@@ -100,9 +138,9 @@ function formatModeBadge(
   if (policyName === "off" || (!policyName && !thermalEnabled)) {
     return "(off)";
   }
-  const capLabel = policyName || `<=${formatTemp(defaultCapC, tempUnit, 0)}`;
+  const capLabel = formatCompactCapLabel(policyName, defaultCapC, tempUnit);
   const stateLabel = effectiveTarget && effectiveTarget !== "auto" ? effectiveTarget : "auto";
-  return `(${stateLabel} · ${capLabel})`;
+  return `(${stateLabel} ${capLabel})`;
 }
 
 function formatFooterText(
@@ -117,11 +155,12 @@ function formatFooterText(
     return "× fan: offline";
   }
   const avgRpm = getAvgRpm(status);
-  const cpu = formatTemp(status.thermal?.cpuTempC, tempUnit, 0);
-  const gpu = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
   const icon = avgRpm > 0 ? BRAILLE_SPIN_FRAMES[spinTick % BRAILLE_SPIN_FRAMES.length] : "◦";
+  const bar = formatFanBar(status);
+  const cpuNum = formatCompactTempNum(status.thermal?.cpuTempC, tempUnit);
+  const gpuWithUnit = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
 
-  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
+  return `${icon} ${bar} CPU ${cpuNum} | GPU ${gpuWithUnit} ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
 }
 
 function shortLeaseLabel(id: string): string {
@@ -246,10 +285,23 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     }
   }
 
+  function isCapActive(status?: any): boolean {
+    if (activePolicyName === "off") return false;
+    if (config.thermalAuto?.enabled) return true;
+    return Array.isArray(status?.activeLeases) && status.activeLeases.length > 0;
+  }
+
+  function shouldShowStatusBar(status?: any): boolean {
+    const mode = normalizeStatusBarMode(config.statusBar);
+    if (mode === "always") return true;
+    if (mode === "off") return false;
+    return isCapActive(status);
+  }
+
   function paintFooter(targetCtx: PiContext | undefined, status: any) {
     if (!targetCtx?.ui) return;
     try {
-      if (config.statusBar) {
+      if (shouldShowStatusBar(status)) {
         targetCtx.ui.setStatus?.(
           "thermocap",
           formatFooterText(
@@ -275,11 +327,13 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     const targetCtx = ctx || latestCtx;
     paintFooter(targetCtx, status);
 
-    const shouldSpin = Boolean(config.statusBar && status?.ok && getAvgRpm(status) > 0 && targetCtx?.ui);
+    const shouldSpin = Boolean(
+      shouldShowStatusBar(status) && status?.ok && getAvgRpm(status) > 0 && targetCtx?.ui
+    );
     if (shouldSpin) {
       if (!spinTimer) {
         spinTimer = setInterval(() => {
-          if (!config.statusBar || !latestStatus?.ok || getAvgRpm(latestStatus) <= 0) {
+          if (!shouldShowStatusBar(latestStatus) || !latestStatus?.ok || getAvgRpm(latestStatus) <= 0) {
             stopSpinTimer();
             return;
           }
@@ -640,7 +694,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       `  /thcap <${range}>  Set CPU/GPU temperature cap (e.g. /thcap ${sample})\n` +
       `  /thcap off       Turn off cap for this session (add --all for all workers)\n` +
       `  /thcap status    Show live Fan RPM, CPU/GPU temps, and active cap\n` +
-      `  /thcap bar       Toggle bottom status bar on/off\n` +
+      `  /thcap bar       Toggle status bar: active-only (default) / always / off\n` +
       `  /thcap unit      Switch display unit (°C / °F)\n` +
       `  /thcap help      Show this command reference`
     );
@@ -657,8 +711,9 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       if (lower.startsWith("bar ")) {
         const subPrefix = lower.slice(4).trim();
         const opts: AutocompleteItem[] = [
-          { value: "bar on", label: "bar on", description: "Show bottom status bar" },
-          { value: "bar off", label: "bar off", description: "Hide bottom status bar" },
+          { value: "bar always", label: "bar always", description: "Always show status bar (even when cap is off)" },
+          { value: "bar active", label: "bar active", description: "Show status bar only when cap is active (default)" },
+          { value: "bar off", label: "bar off", description: "Hide status bar completely" },
         ];
         const matched = opts.filter((o) => o.value.slice(4).startsWith(subPrefix));
         return matched.length > 0 ? matched : null;
@@ -693,7 +748,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
             { value: "167", label: "167", description: "Set cooler cap for sustained LLM serving (167°F / 75°C)" },
             { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
             { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
-            { value: "bar", label: "bar", description: "Toggle bottom status bar on/off" },
+            { value: "bar", label: "bar", description: "Toggle status bar always-on vs cap-active only" },
             { value: "unit", label: "unit", description: "Switch temperature unit (°C / °F)" },
             { value: "help", label: "help", description: "Show per-argument usage guide" },
           ]
@@ -702,7 +757,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
             { value: "75", label: "75", description: "Set cooler cap for sustained LLM serving (75°C)" },
             { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
             { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
-            { value: "bar", label: "bar", description: "Toggle bottom status bar on/off" },
+            { value: "bar", label: "bar", description: "Toggle status bar always-on vs cap-active only" },
             { value: "unit", label: "unit", description: "Switch temperature unit (°C / °F)" },
             { value: "help", label: "help", description: "Show per-argument usage guide" },
           ];
@@ -758,24 +813,37 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       }
 
       if (sub === "bar") {
-        const toggle = (tokens[1] || "").toLowerCase();
-        const nextVal =
-          toggle === "on" || toggle === "true"
-            ? true
-            : toggle === "off" || toggle === "false"
-              ? false
-              : !toggle
-                ? !baseConfig.statusBar
-                : null;
-        if (nextVal === null) {
-          notify(`[thermocap] bar is currently ${baseConfig.statusBar ? "ON" : "OFF"}. Use /thcap bar [on|off]`);
+        const currentMode = normalizeStatusBarMode(baseConfig.statusBar);
+        const arg = (tokens[1] || "").toLowerCase();
+        const nextMode =
+          arg === "always" || arg === "on" || arg === "true"
+            ? "always"
+            : arg === "active" || arg === "auto"
+              ? "active"
+              : arg === "off" || arg === "false"
+                ? "off"
+                : !arg
+                  ? currentMode === "always"
+                    ? "active"
+                    : "always"
+                  : null;
+        if (nextMode === null) {
+          notify(
+            `[thermocap] bar is currently "${currentMode}". Use /thcap bar [always|active|off]`
+          );
           return;
         }
-        baseConfig.statusBar = nextVal;
-        updateUserConfig({ statusBar: nextVal });
+        baseConfig.statusBar = nextMode;
+        updateUserConfig({ statusBar: nextMode });
         rebuildEffectiveConfig();
         pollOnce(ctx);
-        notify(`[thermocap] bar: ${nextVal ? "ON" : "OFF"} (saved)`);
+        const desc =
+          nextMode === "always"
+            ? "always (always visible)"
+            : nextMode === "active"
+              ? "active (visible only when cap is ON)"
+              : "off (hidden)";
+        notify(`[thermocap] bar: ${desc} (saved)`);
         return;
       }
 
@@ -805,12 +873,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       if (sub === "off") {
         const clearAll = tokens.includes("--all") || tokens.includes("all");
         if (clearAll) {
-          currentThermalPercent = 0;
-          thermalController.reset();
-          activePolicyName = null;
-          activeParsedSpec = null;
-          baseConfig = loadConfig();
-          rebuildEffectiveConfig();
+          applySessionSpec("off", undefined, "/thcap off --all");
           const res = forceAuto();
           pollOnce(ctx);
           notify(
