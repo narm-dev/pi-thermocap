@@ -100,12 +100,23 @@ Every temperature cap and built-in policy uses one unified smooth linear curve (
 
 | Command | Description |
 |---|---|
-| `/thcap` or `/thcap status` | Show live Fan RPM, CPU/GPU averages, active cap, and leases |
+| `/thcap` or `/thcap status` | Show live Fan RPM, CPU/GPU averages, active cap, and active control state (`active:`) |
 | `/thcap <cap>` (e.g. `/thcap 80`) | Hold CPU & GPU below target temperature in current unit (55–95°C / 131–203°F) |
 | `/thcap off` (`--all`) | Turn off this session's cap (multi-worker safe; `--all` clears all workers) |
 | `/thcap bar` (`on` \| `off`) | Toggle bottom status bar (`◦`/`⠋`) on/off (saved) |
 | `/thcap unit` (`c` \| `f`) | Toggle Celsius (`°C`) / Fahrenheit (`°F`) display (saved) |
 | `/thcap help` | Show per-argument command reference |
+
+### Live Status Bar
+
+The Pi footer displays live fan RPM, CPU/GPU temperatures, who currently controls the fans (`auto` vs `%`), and your active temperature cap (toggleable via `/thcap bar`):
+
+| Status bar | Meaning |
+|---|---|
+| `◦ 0rpm · CPU 42°C \| GPU 44°C (auto · <=80°C)` | Fans stopped (`◦`), macOS `auto`, watching `<=80°C` cap |
+| `⠋ 1400rpm · CPU 47°C \| GPU 50°C (auto · <=80°C)` | Fans spinning (smooth Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧`) under macOS `auto` — Thermocap is not intervening |
+| `⠸ 3200rpm · CPU 76°C \| GPU 79°C (60% · <=80°C)` | Thermocap actively cooling at `60%` to hold the `<=80°C` cap |
+| `◦ 0rpm · CPU 42°C \| GPU 44°C (off)` | Session cap disabled (`/thcap off`) |
 
 ### LLM Tool (`thermocap`)
 Models running inside Pi can call `thermocap` with actions: `status`, `set` (`cap` or `policy`), `off` (session-scoped, multi-worker safe; disable via `"aiControl": false` in `~/.pi/agent/thermocap.json`).
@@ -227,6 +238,7 @@ Read-only queries (`status`, `sensors`) never use `sudo`.
 
 ## Troubleshooting
 
+- **Fans are spinning at ~1300–1500 RPM even though temperatures are well below the cap (e.g. 50°C with an 80°C cap)**: Check the status bar badge — `(auto · <=80°C)` means Thermocap is idle and macOS `thermalmonitord` is spinning the fans on its own (typically after a burst workload until the chassis cools down). Thermocap only takes over when the badge shows a percentage like `(35% · <=80°C)`.
 - **First spin-up from `0 RPM (system)` takes 5–12 seconds**: Normal on Apple Silicon M3/M4/M5. macOS `thermalmonitord` holds fans in System Mode (Mode 3) and takes several seconds to yield after `Ftst=1`. Subsequent speed changes apply immediately.
 - **MacBook Air / fanless Macs**: `thcap status` and live CPU/GPU temperature monitoring work normally; fan write commands cleanly report `FNum=0`.
 - **Upgrading local source inside Pi**: `/reload` refreshes `extensions/thermocap.ts`, while changes to `lib/thermocap-core.mjs` or `lib/backends/*` require restarting `pi`. Changes to `native/thermocap_smc.swift` require re-running `sudo thcap setup`.

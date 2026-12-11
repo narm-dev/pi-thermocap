@@ -100,12 +100,23 @@ pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}
 
 | 명령어 | 설명 |
 |---|---|
-| `/thcap` 또는 `/thcap status` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 확인 |
+| `/thcap` 또는 `/thcap status` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 및 제어 상태(`active:`) 확인 |
 | `/thcap <상한온도>` (예: `/thcap 80`) | 현재 설정 단위 기준 목표 상한 온도 자동 방어 (55~95°C / 131~203°F) |
 | `/thcap off` (`--all`) | 현재 세션 상한 끄기 (멀티 워커 안전; `--all`은 전체 워커 초기화) |
 | `/thcap bar` (`on` \| `off`) | 하단 상태바(`◦`/`⠋`) 토글 (설정 저장) |
 | `/thcap unit` (`c` \| `f`) | 섭씨(`°C`) / 화씨(`°F`) 표시 전환 (설정 저장) |
 | `/thcap help` | 인자별 사용법 안내 출력 |
+
+### 실시간 상태바 표시
+
+Pi 하단 상태바에서 팬 RPM, CPU/GPU 온도, 현재 팬 제어 주체(`auto` vs `%`), 목표 온도 상한을 한눈에 확인할 수 있습니다 (`/thcap bar`로 켜고 끌 수 있음):
+
+| 상태바 표시 | 의미 |
+|---|---|
+| `◦ 0rpm · CPU 42°C \| GPU 44°C (auto · <=80°C)` | 팬 정지(`◦`), OS 자동 제어, `<=80°C` 상한 대기 중 |
+| `⠋ 1400rpm · CPU 47°C \| GPU 50°C (auto · <=80°C)` | macOS 자체 판단으로 팬 회전 중(브레일 스피너 `⠋⠙⠹⠸⠼⠴⠦⠧`), thermocap 개입 없음 |
+| `⠸ 3200rpm · CPU 76°C \| GPU 79°C (60% · <=80°C)` | thermocap이 `<=80°C` 상한 방어를 위해 `60%`로 능동 냉각 중 |
+| `◦ 0rpm · CPU 42°C \| GPU 44°C (off)` | 세션 상한 해제됨 (`/thcap off`) |
 
 ### LLM 툴 (`thermocap`)
 Pi 안의 모델이 `thermocap` 툴(`status`, `set`, `off`)을 직접 호출할 수 있습니다 (`off`는 자기 세션만 안전하게 해제, `~/.pi/agent/thermocap.json`의 `"aiControl": false`로 차단 가능).
@@ -227,6 +238,7 @@ AppleSMC 팬 키 쓰기는 macOS 구조상 `root` 권한이 필요합니다. `su
 
 ## 문제 해결 (FAQ)
 
+- **80°C 상한인데 50°C에서도 팬이 돌고 있어요**: 상태바 괄호 안을 확인해 보세요. `(auto · <=80°C)`로 표시되면 thermocap은 개입하지 않은 상태이고 macOS(`thermalmonitord`)가 자체적으로 최소 회전수(~1300–1500rpm)를 유지 중인 것입니다. thermocap이 직접 팬을 제어할 때는 `(35% · <=80°C)`처럼 `%`가 표시됩니다.
 - **`0 RPM (system)`에서 처음 팬을 깨울 때 5~12초 걸려요**: Apple Silicon M3/M4/M5 정상 동작입니다. `thermalmonitord`가 Mode 3(System)에서 제어권을 넘기는 데 몇 초가 걸리며, 한 번 깨어난 뒤의 속도 변경은 즉시 반영됩니다.
 - **MacBook Air 등 팬 없는 모델**: `thcap status`와 실시간 CPU/GPU 온도 모니터링은 정상 동작하며, 팬 쓰기 명령만 `FNum=0` 안내를 반환합니다.
 - **로컬 소스 수정 후 반영**: `extensions/thermocap.ts`만 바꿨을 땐 Pi에서 `/reload`, `lib/thermocap-core.mjs`·`lib/backends/*` 변경 시엔 Pi 재시작, `native/thermocap_smc.swift` 변경 시엔 `sudo thcap setup`을 실행하세요.
