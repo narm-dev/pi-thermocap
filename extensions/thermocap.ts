@@ -132,7 +132,7 @@ function formatFooterText(
   const cpu = formatTemp(status.thermal?.cpuTempC, tempUnit, 0);
   const gpu = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
 
-  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} · ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
+  return `${icon} ${avgRpm}rpm | CPU ${cpu} · GPU ${gpu} | ${formatModeBadge(status.effectiveTarget, policyName, defaultCapC, tempUnit, thermalEnabled)}`;
 }
 
 function shortLeaseLabel(id: string): string {
