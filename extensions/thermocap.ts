@@ -1,17 +1,13 @@
 import path from "node:path";
 import {
   DEFAULT_CAP_C,
-  DEFAULT_CONFIG,
-  DEFAULT_COOLDOWN_SEC,
   PACKAGE_ROOT,
-  POLICY_PRESETS,
   applyThermocapSpecToConfig,
   computeEmergencySafetyFloor,
   createThermalController,
   evaluateTempLeases,
   forceAuto,
   formatTemp,
-  getDefaultConfigFile,
   getStatus,
   getStatusAsync,
   isCooledBelowThreshold,
@@ -20,9 +16,9 @@ import {
   parseThermocapSpec,
   reconcileState,
   releaseFan,
-  saveConfig,
   setDutyLease,
   setTempCap,
+  updateUserConfig,
 } from "../lib/thermocap-core.mjs";
 
 interface PiUI {
@@ -381,11 +377,6 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     }
   }
 
-  function restartPolling(ctx?: PiContext) {
-    stopPolling();
-    ensurePolling(ctx);
-  }
-
   function stopPolling() {
     if (pollTimer) {
       clearInterval(pollTimer);
@@ -464,7 +455,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
                 {
                   ok: false,
                   error:
-                    "AI thermal control is disabled by user (/thcap ai off). User can re-enable with `/thcap ai on`.",
+                    "AI thermal control is disabled in ~/.pi/agent/thermocap.json (`aiControl: false`) or via `--thermocap off`.",
                 },
                 null,
                 2
@@ -547,7 +538,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       if (res.ok) {
         activeToolLeases.set(callId, {
           leaseId,
-          cooldownSec: rule.cooldownSec ?? config.defaultCooldownSec ?? DEFAULT_COOLDOWN_SEC,
+          cooldownSec: rule.cooldownSec ?? config.defaultCooldownSec ?? 30,
         });
         ctx?.ui?.notify?.(
           `[thermocap] Capping <=${formatTemp(capC, config.tempUnit, 0)} for [${rule.name}]`,
@@ -580,8 +571,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
   // 3. Slash Command (`/thcap`)
   // ---------------------------------------------------------------------------
   pi.registerCommand("thcap", {
-    description:
-      "Thermocap CPU/GPU thermal cap control: /thcap [status | <cap> | policy <name|off|JSON> | off [--all] | bar [on|off] | unit [c|f] | thermal on|off | auto-hook on|off | ai on|off | config | setup]",
+    description: "CPU/GPU thermal cap: /thcap [80 | off | status | bar | unit]",
     handler: async (rawArgs, ctx) => {
       if (ctx) ensurePolling(ctx);
       const tokens = (rawArgs || "").trim().split(/\s+/).filter(Boolean);
@@ -608,29 +598,6 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
         return;
       }
 
-      if (sub === "policy") {
-        const spec = tokens.slice(1).join(" ").trim();
-        if (!spec) {
-          const names = Object.keys(POLICY_PRESETS).join(" | ");
-          notify(
-            `[thermocap] Active session policy: ${activePolicyName || "default"}\n` +
-              `Usage: /thcap policy <${names} | off | 80 | JSON>`
-          );
-          return;
-        }
-        try {
-          const res = applySessionSpec(spec, ctx, "/thcap policy");
-          pollOnce(ctx);
-          if (!res.ok) {
-            notify(`[thermocap] Policy failed: ${res.error}`, "error");
-          }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          notify(`[thermocap] ${msg}`, "warning");
-        }
-        return;
-      }
-
       if (sub === "unit") {
         const arg = (tokens[1] || "").trim().toUpperCase().replace("°", "");
         const nextUnit =
@@ -640,94 +607,32 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
               ? "C"
               : "F";
         baseConfig.tempUnit = nextUnit;
-        saveConfig(baseConfig);
+        updateUserConfig({ tempUnit: nextUnit });
         rebuildEffectiveConfig();
         pollOnce(ctx);
         notify(`[thermocap] Temperature display unit: °${nextUnit} (saved)`);
         return;
       }
 
-      if (sub === "config") {
-        const action = (tokens[1] || "").toLowerCase();
-        const filePath = getDefaultConfigFile();
-        if (action === "init" || action === "save") {
-          saveConfig(baseConfig, filePath);
-          notify(`[thermocap] Saved base config to ${filePath}`);
-          return;
-        }
-        if (action === "reset") {
-          baseConfig = structuredClone(DEFAULT_CONFIG);
-          activePolicyName = null;
-          activeParsedSpec = null;
-          saveConfig(baseConfig, filePath);
-          rebuildEffectiveConfig();
-          currentThermalPercent = 0;
-          thermalController.reset();
-          forceAuto();
-          restartPolling(ctx);
-          notify(`[thermocap] Reset config to defaults (${filePath}) & restored auto.`);
-          return;
-        }
-        if (action === "reload") {
-          baseConfig = loadConfig(filePath);
-          rebuildEffectiveConfig();
-          restartPolling(ctx);
-          notify(`[thermocap] Reloaded config from ${filePath} (poll ${config.pollIntervalSec}s)`);
-          return;
-        }
-        const gpuCurve = (config.thermalAuto?.gpuSteps || [])
-          .map((s: any) => `${formatTemp(s.tempC, config.tempUnit, 0)}→${s.percent}%`)
-          .join(", ");
-        const cpuCurve = (config.thermalAuto?.cpuSteps || [])
-          .map((s: any) => `${formatTemp(s.tempC, config.tempUnit, 0)}→${s.percent}%`)
-          .join(", ");
-        notify(
-          `[thermocap] Config: ${filePath}\n` +
-            `  unit=°${config.tempUnit || "C"} | auto-hook=${config.autoHook ? "ON" : "OFF"} | thermal=${config.thermalAuto?.enabled ? "ON" : "OFF"} | ai=${config.aiControl ? "ON" : "OFF"}\n` +
-            `  GPU curve: ${gpuCurve} | CPU curve: ${cpuCurve} | auto-revert <= ${formatTemp(config.thermalAuto?.autoRevertBelowC ?? 48, config.tempUnit, 0)}\n` +
-            `  Commands: '/thcap config init' | '/thcap config reload' | '/thcap config reset'`
-        );
-        return;
-      }
-
-      if (sub === "auto-hook" || sub === "thermal" || sub === "ai" || sub === "bar") {
+      if (sub === "bar") {
         const toggle = (tokens[1] || "").toLowerCase();
-        let nextVal =
+        const nextVal =
           toggle === "on" || toggle === "true"
             ? true
             : toggle === "off" || toggle === "false"
               ? false
-              : null;
-        if (nextVal === null && sub === "bar" && !toggle) {
-          nextVal = !baseConfig.statusBar;
-        }
+              : !toggle
+                ? !baseConfig.statusBar
+                : null;
         if (nextVal === null) {
-          const cur =
-            sub === "auto-hook"
-              ? baseConfig.autoHook
-              : sub === "thermal"
-                ? baseConfig.thermalAuto.enabled
-                : sub === "bar"
-                  ? baseConfig.statusBar
-                  : baseConfig.aiControl;
-          notify(`[thermocap] ${sub} is currently ${cur ? "ON" : "OFF"}. Use /thcap ${sub} on|off`);
+          notify(`[thermocap] bar is currently ${baseConfig.statusBar ? "ON" : "OFF"}. Use /thcap bar [on|off]`);
           return;
         }
-        if (sub === "auto-hook") baseConfig.autoHook = nextVal;
-        if (sub === "bar") baseConfig.statusBar = nextVal;
-        if (sub === "thermal") {
-          baseConfig.thermalAuto.enabled = nextVal;
-          if (!nextVal && currentThermalPercent > 0) {
-            releaseFan({ leaseId: THERMAL_LEASE_ID, cooldownSec: 0 });
-            currentThermalPercent = 0;
-          }
-          if (!nextVal) thermalController.reset();
-        }
-        if (sub === "ai") baseConfig.aiControl = nextVal;
-        saveConfig(baseConfig);
+        baseConfig.statusBar = nextVal;
+        updateUserConfig({ statusBar: nextVal });
         rebuildEffectiveConfig();
         pollOnce(ctx);
-        notify(`[thermocap] ${sub}: ${nextVal ? "ON" : "OFF"} (saved)`);
+        notify(`[thermocap] bar: ${nextVal ? "ON" : "OFF"} (saved)`);
         return;
       }
 
@@ -745,8 +650,9 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
         const leases = (res.activeLeases || [])
           .map((l: any) => `${shortLeaseLabel(l.id)} ${l.mode} (${l.remainingSec}s)`)
           .join(", ");
+        const capLabel = activePolicyName || `<=${formatTemp(config.defaultCapC ?? DEFAULT_CAP_C, config.tempUnit, 0)}`;
         notify(
-          `[thermocap] target=${res.effectiveTarget} | CPU ${formatTemp(t.cpuTempC, config.tempUnit, 1)} | GPU ${formatTemp(t.gpuTempC, config.tempUnit, 1)}\n` +
+          `[thermocap] cap=${capLabel} | target=${res.effectiveTarget} | CPU ${formatTemp(t.cpuTempC, config.tempUnit, 1)} | GPU ${formatTemp(t.gpuTempC, config.tempUnit, 1)}\n` +
             `  ${fanLines}\n` +
             `  leases: ${leases || "none"}`
         );
@@ -785,7 +691,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
         return;
       }
 
-      // Target temperature cap shorthand: `/thcap 80` (uses configured display unit °C/°F)
+      // Target temperature cap: `/thcap 80` (uses configured display unit °C/°F)
       if (/^\d{2,3}(?:\.\d+)?$/.test(sub)) {
         try {
           const res = applySessionSpec(sub, ctx, "/thcap");
@@ -815,16 +721,13 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
         sub === "quiet"
       ) {
         notify(
-          "[thermocap] Percentage/preset fan overrides are not supported. Set a temperature cap instead, e.g. '/thcap 80' or '/thcap policy llm-serve'.",
+          "[thermocap] Percentage/preset fan overrides are not supported. Set a temperature cap instead, e.g. '/thcap 80'.",
           "warning"
         );
         return;
       }
 
-      notify(
-        "Usage: /thcap [status | <cap> | policy <name|off|JSON> | off [--all] | bar [on|off] | unit [c|f] | thermal on|off | auto-hook on|off | ai on|off | config | setup]",
-        "warning"
-      );
+      notify("Usage: /thcap [80 | off | status | bar | unit]", "warning");
     },
   });
 

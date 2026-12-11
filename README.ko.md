@@ -100,20 +100,14 @@ pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}
 
 | 명령어 | 설명 |
 |---|---|
-| `/thcap` 또는 `/thcap status` | 팬 RPM, CPU/GPU 평균 온도, 활성 리스 확인 |
+| `/thcap` 또는 `/thcap status` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 확인 |
 | `/thcap <상한온도>` (예: `/thcap 80`) | 현재 설정 단위 기준 목표 상한 온도 자동 방어 (55~95°C / 131~203°F) |
-| `/thcap policy <이름\|off\|JSON>` | 현재 세션 온도 커브 정책 전환 (`silent`, `balanced`, `llm-serve`, `max-cool`, `off`) |
 | `/thcap off` (`--all`) | 현재 세션 상한 끄기 (멀티 워커 안전; `--all`은 전체 워커 초기화) |
 | `/thcap bar` (`on` \| `off`) | 하단 상태바(`○`/`✽`) 토글 (설정 저장) |
 | `/thcap unit` (`c` \| `f`) | 섭씨(`°C`) / 화씨(`°F`) 표시 전환 (설정 저장) |
-| `/thcap thermal on\|off` | CPU/GPU 온도 자동 방어 켜기/끄기 (설정 저장) |
-| `/thcap auto-hook on\|off` | 무거운 `bash` 명령어 자동 온도 상한 방어 켜기/끄기 (설정 저장) |
-| `/thcap ai on\|off` | AI 모델의 `thermocap` 툴 호출 허용/차단 (설정 저장) |
-| `/thcap config [init\|reload\|reset]` | `~/.pi/agent/thermocap.json` 조회 / 생성 / 다시 읽기 / 초기화 |
-| `/thcap setup` | 최초 1회 설치·제거 명령어 안내 |
 
 ### LLM 툴 (`thermocap`)
-Pi 안의 모델이 `thermocap` 툴(`status`, `set`, `off`)을 직접 호출할 수 있습니다 (`off`는 자기 세션만 안전하게 해제, `/thcap ai off`로 차단 가능).
+Pi 안의 모델이 `thermocap` 툴(`status`, `set`, `off`)을 직접 호출할 수 있습니다 (`off`는 자기 세션만 안전하게 해제, `~/.pi/agent/thermocap.json`의 `"aiControl": false`로 차단 가능).
 
 ---
 
@@ -156,7 +150,7 @@ thcap off
 
 | 경로 | 역할 |
 |---|---|
-| `~/.pi/agent/thermocap.json` | 영구 사용자 설정 (`/thcap config init` 또는 토글 시 생성) |
+| `~/.pi/agent/thermocap.json` | 영구 사용자 환경설정 (`statusBar`, `tempUnit`, 선택적 커스텀 오버라이드) |
 | `~/Library/Caches/thermocap/state.json` | 사용자 전용(`0700`/`0600`) 공유 리스 상태 (Linux: `~/.cache/thermocap/`, Windows: `%LOCALAPPDATA%/thermocap/`) |
 | `/Library/PrivilegedHelperTools/thermocap-smc` | 컴파일된 macOS AppleSMC 헬퍼 (`root:wheel`, `0755`) |
 | `/etc/sudoers.d/thermocap-smc` | `thermocap-smc` 1개만 허용하는 비밀번호 패스 설정 |
@@ -192,7 +186,7 @@ thcap off
 }
 ```
 
-*임시 세션 정책(`--thermocap`, `/thcap 80`, `/thcap policy`)은 메모리에만 격리되어 유지되며 `~/.pi/agent/thermocap.json`을 오염시키지 않습니다.*
+*임시 세션 정책(`--thermocap`, `/thcap 80`)은 메모리에만 격리되어 유지되며 `~/.pi/agent/thermocap.json`을 오염시키지 않습니다.*
 
 ---
 

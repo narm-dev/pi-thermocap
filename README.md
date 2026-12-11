@@ -100,20 +100,14 @@ Every temperature cap and built-in policy uses one unified smooth linear curve (
 
 | Command | Description |
 |---|---|
-| `/thcap` or `/thcap status` | Show live Fan RPM, CPU/GPU averages, and active leases |
+| `/thcap` or `/thcap status` | Show live Fan RPM, CPU/GPU averages, active cap, and leases |
 | `/thcap <cap>` (e.g. `/thcap 80`) | Hold CPU & GPU below target temperature in current unit (55–95°C / 131–203°F) |
-| `/thcap policy <name\|off\|JSON>` | Switch active session thermal policy (`silent`, `balanced`, `llm-serve`, `max-cool`, `off`) |
 | `/thcap off` (`--all`) | Turn off this session's cap (multi-worker safe; `--all` clears all workers) |
 | `/thcap bar` (`on` \| `off`) | Toggle bottom status bar (`○`/`✽`) on/off (saved) |
 | `/thcap unit` (`c` \| `f`) | Toggle Celsius (`°C`) / Fahrenheit (`°F`) display (saved) |
-| `/thcap thermal on\|off` | Toggle automatic CPU/GPU thermal curve (saved) |
-| `/thcap auto-hook on\|off` | Toggle automatic thermal cap on heavy `bash` commands (saved) |
-| `/thcap ai on\|off` | Allow or block the LLM from calling the `thermocap` tool (saved) |
-| `/thcap config [init\|reload\|reset]` | Show, create, reload, or reset `~/.pi/agent/thermocap.json` |
-| `/thcap setup` | Show one-time `sudo` setup & uninstall commands |
 
 ### LLM Tool (`thermocap`)
-Models running inside Pi can call `thermocap` with actions: `status`, `set` (`cap` or `policy`), `off` (session-scoped, multi-worker safe; disable via `/thcap ai off`).
+Models running inside Pi can call `thermocap` with actions: `status`, `set` (`cap` or `policy`), `off` (session-scoped, multi-worker safe; disable via `"aiControl": false` in `~/.pi/agent/thermocap.json`).
 
 ---
 
@@ -156,7 +150,7 @@ thcap off
 
 | Path | Purpose |
 |---|---|
-| `~/.pi/agent/thermocap.json` | Persistent user config (created via `/thcap config init` or toggles) |
+| `~/.pi/agent/thermocap.json` | Persistent user preferences (`statusBar`, `tempUnit`, optional overrides) |
 | `~/Library/Caches/thermocap/state.json` | User-private (`0700`/`0600`) shared lease state (Linux: `~/.cache/thermocap/`, Windows: `%LOCALAPPDATA%/thermocap/`) |
 | `/Library/PrivilegedHelperTools/thermocap-smc` | Compiled macOS AppleSMC helper (`root:wheel`, `0755`) |
 | `/etc/sudoers.d/thermocap-smc` | Passwordless `sudo` rule scoped strictly to `thermocap-smc` |
@@ -192,7 +186,7 @@ Example `~/.pi/agent/thermocap.json`:
 }
 ```
 
-*Temporary session policies (`--thermocap`, `/thcap 80`, `/thcap policy`) are strictly isolated in memory and never overwrite `~/.pi/agent/thermocap.json`.*
+*Temporary session policies (`--thermocap`, `/thcap 80`) are strictly isolated in memory and never overwrite `~/.pi/agent/thermocap.json`.*
 
 ---
 
