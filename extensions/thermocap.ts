@@ -101,6 +101,13 @@ function formatCompactCapLabel(
   return `≤${formatTemp(defaultCapC, tempUnit, 0)}`;
 }
 
+function formatActiveStateLabel(effectiveTarget: string | undefined): string {
+  if (!effectiveTarget || effectiveTarget === "auto") return "auto";
+  const pctMatch = effectiveTarget.match(/(\d{1,3}%)/);
+  if (pctMatch) return `cap(${pctMatch[1]})`;
+  return `cap(${effectiveTarget})`;
+}
+
 function formatModeBadge(
   effectiveTarget: string | undefined,
   policyName: string | null,
@@ -112,7 +119,7 @@ function formatModeBadge(
     return "off";
   }
   const capLabel = formatCompactCapLabel(policyName, defaultCapC, tempUnit);
-  const stateLabel = effectiveTarget && effectiveTarget !== "auto" ? "cap" : "auto";
+  const stateLabel = formatActiveStateLabel(effectiveTarget);
   return `${stateLabel} ${capLabel}`;
 }
 
