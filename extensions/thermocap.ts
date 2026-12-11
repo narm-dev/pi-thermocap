@@ -82,22 +82,26 @@ function resolveCtx(onUpdateOrCtx: unknown, maybeCtx?: PiContext): PiContext | u
   return undefined;
 }
 
-function formatModeBadge(effectiveTarget: string | undefined, policyName: string | null): string {
+function formatModeBadge(
+  policyName: string | null,
+  defaultCapC: number,
+  tempUnit: string,
+  thermalEnabled: boolean
+): string {
   if (policyName) return `(${policyName})`;
-  const target = effectiveTarget && effectiveTarget !== "auto" ? effectiveTarget : "auto";
-  return `(${target})`;
+  if (!thermalEnabled) return "(off)";
+  return `(<=${formatTemp(defaultCapC, tempUnit, 0)})`;
 }
-
-const FAN_SPIN_FRAMES = ["✽", "❖"];
 
 function formatFooterText(
   status: any,
   tempUnit = "C",
   policyName: string | null = null,
-  spinTick = 0
+  defaultCapC = DEFAULT_CAP_C,
+  thermalEnabled = true
 ): string {
   if (!status?.ok) {
-    return "○ fan: offline";
+    return "⚠️ fan: offline";
   }
   const fans = status.fans || [];
   const avgRpm =
@@ -106,9 +110,9 @@ function formatFooterText(
       : 0;
   const cpu = formatTemp(status.thermal?.cpuTempC, tempUnit, 0);
   const gpu = formatTemp(status.thermal?.gpuTempC, tempUnit, 0);
-  const icon = avgRpm > 0 ? FAN_SPIN_FRAMES[spinTick % FAN_SPIN_FRAMES.length] : "○";
+  const icon = avgRpm > 0 ? "🌀" : "🧊";
 
-  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} ${formatModeBadge(status.effectiveTarget, policyName)}`;
+  return `${icon} ${avgRpm}rpm · CPU ${cpu} | GPU ${gpu} ${formatModeBadge(policyName, defaultCapC, tempUnit, thermalEnabled)}`;
 }
 
 function shortLeaseLabel(id: string): string {
@@ -137,7 +141,6 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
   let latestCtx: PiContext | undefined;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let pollInFlight = false;
-  let spinTick = 0;
   let currentThermalPercent = 0;
   const thermalController = createThermalController({ alpha: 0.25 });
   let sessionFlagApplied = false;
@@ -228,11 +231,16 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     const targetCtx = ctx || latestCtx;
     if (!targetCtx?.ui) return;
     try {
-      spinTick += 1;
       if (config.statusBar) {
         targetCtx.ui.setStatus?.(
           "thermocap",
-          formatFooterText(status, config.tempUnit, activePolicyName, spinTick)
+          formatFooterText(
+            status,
+            config.tempUnit,
+            activePolicyName,
+            Number(config.defaultCapC ?? DEFAULT_CAP_C),
+            Boolean(config.thermalAuto?.enabled)
+          )
         );
       } else {
         targetCtx.ui.setStatus?.("thermocap", undefined);
