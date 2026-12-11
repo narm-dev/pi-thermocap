@@ -313,7 +313,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
 
     // Evaluate any active temperature-cap leases (e.g. from auto-hook bash tools or CLI `thcap 80`)
     if ((status.activeLeases || []).some((l: any) => l.kind === "cap" || l.kind === "temp")) {
-      const ev = evaluateTempLeases(status.thermal);
+      const ev = evaluateTempLeases(status.thermal, { fans: status.fans });
       if (ev.changed) {
         reconcileState();
       }
@@ -380,7 +380,8 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     const { nextPercent: desired } = thermalController.step(
       status.thermal,
       config.thermalAuto,
-      Date.now()
+      Date.now(),
+      { fans: status.fans }
     );
     if (desired > 0) {
       const ttlSec = Math.max(30, (config.pollIntervalSec || 1) * 15);

@@ -212,7 +212,7 @@ async function runWatchdogLoop() {
     try {
       const hwRes = backend.readStatus();
       if (hwRes.ok && hwRes.data?.thermal) {
-        evaluateTempLeases(hwRes.data.thermal, { stateFile });
+        evaluateTempLeases(hwRes.data.thermal, { stateFile, fans: hwRes.data.fans });
       }
       const res = reconcileState({ stateFile, disableWatchdog: true });
       if (res.activeLeases.length === 0) {

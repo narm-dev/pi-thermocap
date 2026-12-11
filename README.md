@@ -222,9 +222,10 @@ Planned:
 
 ## Safety & Security
 
-### Hardware Thermal Guardrails (2 Layers)
+### Hardware Thermal Guardrails (2 Layers + OS Auto Floor)
 1. **Native SMC write floor (`thermocap-smc`)**: every write checks live temperatures and enforces a minimum floor (`>= 80°C` → min `70%`, `>= 90°C` or peak `>= 98°C` → forced `100%`). Any `writeRPM` error immediately rolls back to `auto`.
 2. **Runtime monitor (`thermocap.ts` + `thcap _watchdog`)**: continuously watches active leases (even if `thermalAuto` is off) and bumps cooling if temperatures climb past `80°C` / `90°C`.
+3. **OS `auto` floor guard**: when fans are currently spinning under macOS `auto`, Thermocap never overrides them with a lower manual percentage — it only takes over once its target exceeds what OS `auto` is already spinning.
 
 ### Privilege Model (macOS)
 Writing AppleSMC fan keys requires `root`. Instead of a persistent root daemon, `sudo thcap setup`:
