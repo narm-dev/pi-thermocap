@@ -103,13 +103,13 @@ pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}
 | `/thcap` 또는 `/thcap status` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 및 제어 상태(`active:`) 확인 |
 | `/thcap <상한온도>` (예: `/thcap 80`) | 현재 설정 단위 기준 목표 상한 온도 자동 방어 (55~95°C / 131~203°F) |
 | `/thcap off` (`--all`) | 현재 세션 상한 끄기 (멀티 워커 안전; `--all`은 전체 워커 초기화) |
-| `/thcap bar` (`always` \| `active` \| `off`) | 상태바 표시 전환: 기본(제한 ON 시만) ↔ 항상 표시 (설정 저장) |
+| `/thcap bar` (`always` \| `active` \| `off`) | 상태바 표시/숨김 즉시 토글 (기본 `active`: 제한 ON 시만; 설정 저장) |
 | `/thcap unit` (`c` \| `f`) | 섭씨(`°C`) / 화씨(`°F`) 표시 전환 (설정 저장) |
 | `/thcap help` | 인자별 사용법 안내 출력 |
 
 ### 실시간 상태바 표시
 
-기본값(`statusBar: "active"`)에서는 **온도 제한이 켜져 있을 때만** 상태바가 표시되며, `/thcap off` 시 자동으로 숨겨집니다. `/thcap bar`를 입력하면 **제한 시만 표시 ↔ 항상 표시**를 토글합니다 (`/thcap bar off`로 완전 숨김 가능):
+기본값(`statusBar: "active"`)에서는 **온도 제한이 켜져 있을 때만** 상태바가 표시되며, `/thcap off` 시 자동으로 숨겨집니다. `/thcap bar`를 입력하면 현재 화면 기준으로 **표시 ↔ 숨김**을 즉시 토글합니다 (제한이 꺼진 상태에서 켜면 `always`로 저장되며, `always` / `active` / `off` 직접 지정도 가능):
 
 | 상태바 표시 | 의미 |
 |---|---|

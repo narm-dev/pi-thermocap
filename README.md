@@ -103,13 +103,13 @@ Every temperature cap and built-in policy uses one unified smooth linear curve (
 | `/thcap` or `/thcap status` | Show live Fan RPM, CPU/GPU averages, active cap, and active control state (`active:`) |
 | `/thcap <cap>` (e.g. `/thcap 80`) | Hold CPU & GPU below target temperature in current unit (55–95°C / 131–203°F) |
 | `/thcap off` (`--all`) | Turn off this session's cap (multi-worker safe; `--all` clears all workers) |
-| `/thcap bar` (`always` \| `active` \| `off`) | Toggle status bar between cap-active only (default) and always visible (saved) |
+| `/thcap bar` (`always` \| `active` \| `off`) | Toggle status bar visibility immediately (default `active`: cap-ON only; saved) |
 | `/thcap unit` (`c` \| `f`) | Toggle Celsius (`°C`) / Fahrenheit (`°F`) display (saved) |
 | `/thcap help` | Show per-argument command reference |
 
 ### Live Status Bar
 
-By default (`statusBar: "active"`), the Pi footer appears **only while a temperature cap is active** and hides automatically on `/thcap off`. Run `/thcap bar` to toggle between **active-only** and **always visible** (or `/thcap bar off` to hide completely):
+By default (`statusBar: "active"`), the Pi footer appears **only while a temperature cap is active** and hides automatically on `/thcap off`. Run `/thcap bar` to immediately toggle visibility on/off (shows `(off)` as `always` when toggled while cap is off; or pass `always` / `active` / `off` explicitly):
 
 | Status bar | Meaning |
 |---|---|

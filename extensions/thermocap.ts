@@ -667,7 +667,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       `  /thcap <${range}>  Set CPU/GPU temperature cap (e.g. /thcap ${sample})\n` +
       `  /thcap off       Turn off cap for this session (add --all for all workers)\n` +
       `  /thcap status    Show live Fan RPM, CPU/GPU temps, and active cap\n` +
-      `  /thcap bar       Toggle status bar: active-only (default) / always / off\n` +
+      `  /thcap bar       Toggle status bar visibility (explicit: always | active | off)\n` +
       `  /thcap unit      Switch display unit (°C / °F)\n` +
       `  /thcap help      Show this command reference`
     );
@@ -721,7 +721,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
             { value: "167", label: "167", description: "Set cooler cap for sustained LLM serving (167°F / 75°C)" },
             { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
             { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
-            { value: "bar", label: "bar", description: "Toggle status bar always-on vs cap-active only" },
+            { value: "bar", label: "bar", description: "Toggle status bar visibility (always | active | off)" },
             { value: "unit", label: "unit", description: "Switch temperature unit (°C / °F)" },
             { value: "help", label: "help", description: "Show per-argument usage guide" },
           ]
@@ -730,7 +730,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
             { value: "75", label: "75", description: "Set cooler cap for sustained LLM serving (75°C)" },
             { value: "off", label: "off", description: "Turn off this session's cap (OS auto fan control)" },
             { value: "status", label: "status", description: "Show live Fan RPM, CPU/GPU temps, and active cap" },
-            { value: "bar", label: "bar", description: "Toggle status bar always-on vs cap-active only" },
+            { value: "bar", label: "bar", description: "Toggle status bar visibility (always | active | off)" },
             { value: "unit", label: "unit", description: "Switch temperature unit (°C / °F)" },
             { value: "help", label: "help", description: "Show per-argument usage guide" },
           ];
@@ -788,6 +788,8 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
       if (sub === "bar") {
         const currentMode = normalizeStatusBarMode(baseConfig.statusBar);
         const arg = (tokens[1] || "").toLowerCase();
+        const currentlyVisible = shouldShowStatusBar(latestStatus);
+        const capOn = isCapActive(latestStatus);
         const nextMode =
           arg === "always" || arg === "on" || arg === "true"
             ? "always"
@@ -796,9 +798,13 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
               : arg === "off" || arg === "false"
                 ? "off"
                 : !arg
-                  ? currentMode === "always"
-                    ? "active"
-                    : "always"
+                  ? currentlyVisible
+                    ? capOn
+                      ? "off"
+                      : "active"
+                    : capOn
+                      ? "active"
+                      : "always"
                   : null;
         if (nextMode === null) {
           notify(
@@ -814,7 +820,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
           nextMode === "always"
             ? "always (always visible)"
             : nextMode === "active"
-              ? "active (visible only when cap is ON)"
+              ? "active (visible when cap is ON)"
               : "off (hidden)";
         notify(`[thermocap] bar: ${desc} (saved)`);
         return;
