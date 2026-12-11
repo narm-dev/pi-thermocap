@@ -39,7 +39,9 @@ Usage:
   thcap off [--json]
   thcap [status] [--json]
   thcap doctor [--json]
+  thcap version
   thcap help
+  sudo thcap setup | uninstall
 
 Examples:
   thcap
