@@ -17,7 +17,7 @@
 - **`exelban/stats`와 동일한 CPU / GPU 온도**: 칩 세대(M1~M6)를 자동 감지해 `Stats`와 동일한 코어 평균 온도 및 **1초 갱신 주기**로 동작합니다.
 - **Pi 네이티브 `--thermocap` 플래그**: 클로드(Claude Code)·Codex 같은 바깥 LLM이 `pi`를 호출할 때 글로벌 설정을 건드리지 않고 세션 한정 목표 온도(`--thermocap 80` 또는 `--thermocap off`)를 바로 넘길 수 있습니다.
 - **Pi 하단 상태바**: `◦ 0rpm | CPU 42°C·GPU 44°C | auto ≤80°C` (브레일 스피너 `⠋⠙⠹⠸⠼⠴⠦⠧` + 실시간 RPM, `auto` vs 개입 `cap(%)` + 상한 표시, 섭씨/화씨 전환 및 `/thcap bar` 토글 지원).
-- **2중 하드웨어 고열 안전장치**: 고온에서 냉각이 부족해지는 사고를 원천 차단(`80°C↑→최소 70%`, `90°C↑/피크 98°C↑→강제 100%`)하고, 쓰기 실패 시 즉시 `auto`로 롤백합니다.
+- **2중 하드웨어 고열 안전장치 + OS `auto` 하한 가드**: 고온 냉각 부족을 원천 차단(`80°C↑→최소 70%`, `90°C↑/피크 98°C↑→강제 100%`)하고, OS `auto`가 이미 더 빠르게 돌고 있으면 낮추지 않으며 쓰기 실패 시 즉시 `auto`로 롤백합니다.
 - **다중 에이전트 리스 중재 & 크래시 안전 워치독**: 여러 모델·터미널이 동시에 써도 원자적 파일 락(`~/Library/Caches/thermocap/state.json`)으로 안전하게 공유되며, Pi 종료·강제 종료 시 자동으로 `auto` 복귀합니다.
 - **Stats 앱 공존**: `exelban/stats`는 메뉴바 모니터링 전용으로 그대로 함께 사용할 수 있습니다 (Stats 설정에서 Fan Control만 비활성화).
 
@@ -44,13 +44,16 @@ npm install -g pi-thermocap
 
 ### 2. 최초 1회 macOS SMC 설정
 ```bash
-sudo thcap setup
-# 글로벌 미설치 시: sudo npx pi-thermocap setup
-# 또는 Pi 안에서 `/thcap setup` 입력 시 정확한 명령어 안내
+# 글로벌 CLI 미설치 상태에서도 바로 실행 가능
+sudo npx -y pi-thermocap setup
+# 글로벌 설치 시: sudo thcap setup
+# 또는 Pi 안에서 `/thcap setup` 입력 시 로컬 스크립트 경로 안내
 ```
 
 ### 3. 설치 확인 (`sudo` 없이)
 ```bash
+# Pi 안에서 `/thcap` 입력
+# 또는 터미널에서 (글로벌 CLI 설치 시):
 thcap doctor
 ```
 
@@ -120,7 +123,7 @@ Pi 안의 모델이 `thermocap` 툴(`status`, `set` (`cap`), `off`)을 직접 �
 | 명령어 | 설명 |
 |---|---|
 | `thcap <상한온도> [옵션]` | 목표 상한 온도 방어 (현재 단위 기준, 55~95°C; 기본 TTL `600초`) |
-| `thcap run [<상한온도>] [실행 옵션] -- <명령어...>` | 명령 실행 중 목표 온도 상한 방어 (생략 시 기본 `80°C`) + 종료 시 자동 해제 |
+| `thcap run [<상한온도>] [실행 옵션] -- <명령어...>` | 명령 실행 중 목표 온도 상한 방어 (생략 시 기본 `80°C`) + 실행 중 TTL 자동 연장 + 종료 시 자동 해제 |
 | `thcap off [--json]` | 모든 활성 상한 해제 및 즉시 OS 자동 제어 복귀 |
 | `thcap` 또는 `thcap status [--json]` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 조회 (읽기 전용, `sudo` 불필요) |
 | `thcap doctor [--json]` | 플랫폼 백엔드, 센서, 네이티브 헬퍼 버전, 팬 쓰기 권한 자가진단 |
@@ -189,7 +192,7 @@ thcap off
 }
 ```
 
-*임시 세션 정책(`--thermocap`, `/thcap 80`)은 메모리에만 격리되어 유지되며 `~/.pi/agent/thermocap.json`을 오염시키지 않습니다.*
+*임시 세션 상한(`--thermocap 80`, `/thcap 80`)은 메모리에만 격리되어 유지되며 `~/.pi/agent/thermocap.json`을 오염시키지 않습니다.*
 
 ---
 
@@ -241,7 +244,7 @@ AppleSMC 팬 키 쓰기는 macOS 구조상 `root` 권한이 필요합니다. `su
 ## 제거
 
 ```bash
-sudo thcap uninstall
+sudo npx -y pi-thermocap uninstall   # 또는: sudo thcap uninstall
 pi remove npm:pi-thermocap
 ```
 `uninstall` 실행 시 팬을 즉시 `auto`로 복구한 뒤 `/Library/PrivilegedHelperTools/thermocap-smc`와 `/etc/sudoers.d/thermocap-smc`를 깔끔히 삭제합니다.

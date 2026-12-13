@@ -17,7 +17,7 @@ Built for local LLM serving (`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash
 - **`exelban/stats`-aligned CPU & GPU temperatures**: auto-detects Apple Silicon generation (M1–M6) and reads matching per-core CPU & GPU averages every 1 second.
 - **Native `pi --thermocap` CLI flag**: outer orchestrators (Claude Code, Codex, scripts) can pass a per-session temperature cap (`--thermocap 80` or `--thermocap off`) directly to `pi` without wrapping `pi` or polluting `--mode json` stdout.
 - **Pi TUI live status bar**: `◦ 0rpm | CPU 42°C·GPU 44°C | auto ≤80°C` (Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧` + live RPM, `auto` vs active `cap(%)` + target cap, `°C`/`°F`), toggleable with `/thcap bar`.
-- **2-layer hardware thermal safety guardrails**: refuses to starve cooling at high temperatures (`>= 80°C` min 70%, `>= 90°C` / peak `>= 98°C` forced 100%), plus automatic rollback on write failures.
+- **2-layer hardware thermal safety guardrails + OS `auto` floor**: refuses to starve cooling at high temperatures (`>= 80°C` min 70%, `>= 90°C` / peak `>= 98°C` forced 100%), never slows down faster OS `auto` cooling, and rolls back automatically on write failures.
 - **Multi-agent lease arbitration & crash-safe watchdog**: multiple concurrent agents/terminals share thermal cap leases safely via atomic lockfiles (`~/Library/Caches/thermocap/state.json`), and crashed/exited sessions revert cleanly to `auto`.
 - **Coexists with `exelban/stats`**: keep Stats running for menu-bar monitoring (disable Fan Control inside Stats settings).
 
@@ -44,13 +44,16 @@ npm install -g pi-thermocap
 
 ### 2. One-time macOS SMC setup
 ```bash
-sudo thcap setup
-# Without global install: sudo npx pi-thermocap setup
-# Or inside Pi: run `/thcap setup` to print the exact command
+# Works with or without global CLI install
+sudo npx -y pi-thermocap setup
+# Or if installed globally: sudo thcap setup
+# Or inside Pi: run `/thcap setup` to print the exact local script path
 ```
 
 ### 3. Verify (without `sudo`)
 ```bash
+# Inside Pi: run `/thcap`
+# Or in terminal (if CLI installed globally):
 thcap doctor
 ```
 
@@ -189,7 +192,7 @@ Example `~/.pi/agent/thermocap.json`:
 }
 ```
 
-*Temporary session policies (`--thermocap`, `/thcap 80`) are strictly isolated in memory and never overwrite `~/.pi/agent/thermocap.json`.*
+*Temporary session caps (`--thermocap 80`, `/thcap 80`) are strictly isolated in memory and never overwrite `~/.pi/agent/thermocap.json`.*
 
 ---
 
@@ -241,7 +244,7 @@ Read-only queries (`status`, `sensors`) never use `sudo`.
 ## Uninstall
 
 ```bash
-sudo thcap uninstall
+sudo npx -y pi-thermocap uninstall   # or: sudo thcap uninstall
 pi remove npm:pi-thermocap
 ```
 `uninstall` restores macOS automatic fan control and removes `/Library/PrivilegedHelperTools/thermocap-smc` and `/etc/sudoers.d/thermocap-smc`.
