@@ -17,17 +17,16 @@ Use this skill to prevent thermal throttling during GPU/CPU-intensive workloads 
 ### 1. When Calling `pi` from Another LLM / Orchestrator (`--thermocap`)
 Pass `--thermocap` directly to `pi` (zero impact on `--mode json` stdout, multi-worker safe, auto-cleans on exit):
 ```bash
-# Keep CPU & GPU below target temperature in configured display unit (e.g. 80 for °C, 176 for °F)
+# Keep CPU & GPU below target temperature in configured display unit (55-95°C / 131-203°F, e.g. 80)
 pi --provider splash --model ... --thermocap 80 --mode json -p "<prompt>"
 
-# Named thermal curve policy: silent | balanced | llm-serve | max-cool | off
-pi --provider splash --model ... --thermocap llm-serve --mode json -p "<prompt>"
+# Disable session thermal cap control
+pi --provider splash --model ... --thermocap off --mode json -p "<prompt>"
 ```
 
 ### 2. Inside Pi (`thermocap` tool & `/thcap` command)
 - **Check live RPM + CPU/GPU temperatures:** `{ "action": "status" }`
 - **Set session temperature cap:** `{ "action": "set", "cap": 80 }`
-- **Set named thermal policy:** `{ "action": "set", "policy": "llm-serve" }`
 - **Turn off this session's cap (multi-worker safe):** `{ "action": "off" }`
 
 ### 3. From Any Other Agent / Shell (`thcap`)

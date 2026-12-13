@@ -15,7 +15,7 @@ Built for local LLM serving (`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash
 - **Pluggable hardware backend architecture**: OS-agnostic core (`lib/thermocap-core.mjs`) separated from platform drivers (`lib/backends/darwin-smc.mjs`), ready for future Linux (`hwmon`) and Windows (`NVML` / bridge) backends.
 - **Apple Silicon M1–M6 (`Ftst` unlock)**: tested on MacBook Pro M4 Pro (`Mac16,7`), waking cleanly from 0 RPM `system` mode (Mode 3) and restoring native macOS control on exit/`auto`.
 - **`exelban/stats`-aligned CPU & GPU temperatures**: auto-detects Apple Silicon generation (M1–M6) and reads matching per-core CPU & GPU averages every 1 second.
-- **Native `pi --thermocap` CLI flag**: outer orchestrators (Claude Code, Codex, scripts) can pass a per-session temperature cap or thermal curve (`--thermocap 80`, `--thermocap llm-serve`, `--thermocap off`, or JSON) directly to `pi` without wrapping `pi` or polluting `--mode json` stdout.
+- **Native `pi --thermocap` CLI flag**: outer orchestrators (Claude Code, Codex, scripts) can pass a per-session temperature cap (`--thermocap 80` or `--thermocap off`) directly to `pi` without wrapping `pi` or polluting `--mode json` stdout.
 - **Pi TUI live status bar**: `◦ 0rpm | CPU 42°C·GPU 44°C | auto ≤80°C` (Braille spinner `⠋⠙⠹⠸⠼⠴⠦⠧` + live RPM, `auto` vs active `cap(%)` + target cap, `°C`/`°F`), toggleable with `/thcap bar`.
 - **2-layer hardware thermal safety guardrails**: refuses to starve cooling at high temperatures (`>= 80°C` min 70%, `>= 90°C` / peak `>= 98°C` forced 100%), plus automatic rollback on write failures.
 - **Multi-agent lease arbitration & crash-safe watchdog**: multiple concurrent agents/terminals share thermal cap leases safely via atomic lockfiles (`~/Library/Caches/thermocap/state.json`), and crashed/exited sessions revert cleanly to `auto`.
@@ -64,7 +64,7 @@ thcap doctor
 `pi-thermocap` registers a native `--thermocap` flag on `pi` so outer orchestrators (e.g. Claude Code, Codex, automation scripts) can set a per-session temperature cap without touching global config or polluting `--mode json` stdout:
 
 ```bash
-# Target temperature ceiling (uses configured tempUnit: °C or °F)
+# Target temperature ceiling (55–95°C / 131–203°F in configured tempUnit; default 80°C)
 pi --provider splash \
    --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL \
    --thinking high \
@@ -72,29 +72,19 @@ pi --provider splash \
    --mode json \
    -p "<prompt>"
 
-# Named thermal curve policy: silent | balanced | llm-serve | max-cool | off
-pi --provider splash --model ... --thermocap llm-serve --mode json -p "<prompt>"
-
-# Inline JSON policy for custom CPU/GPU curves
-pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}' --mode json -p "<prompt>"
+# Disable session thermal cap control
+pi --provider splash --model ... --thermocap off --mode json -p "<prompt>"
 ```
 
 When `pi` exits, all leases owned by that session are released immediately (restoring `auto` if no other agent holds a lease).
 
-### Target Temperature Caps & Built-in Thermal Policies
+### Cooling Curve (`55–95°C` / `131–203°F`, default `80°C`)
 
-Every temperature cap and built-in policy uses one unified smooth linear curve (`T-6°C→15%` → `T-3°C→45%` → `T→100%`, quantized in 5% increments with EMA spike filtering, 5°C hysteresis, 1°C downward deadband, `+10%/3s` ramp-up, `-5%/8s` ramp-down, and `15s` turn-off hold):
+Every temperature cap `<T>` uses one unified smooth linear curve (`T-6°C→15%` → `T-3°C→45%` → `T→100%`, quantized in 5% increments with EMA spike filtering, 5°C hysteresis, 1°C downward deadband, `+10%/3s` ramp-up, `-5%/8s` ramp-down, and `15s` turn-off hold):
 
-| `--thermocap` / `/thcap` value | Target cap | Smooth ramp curve (CPU & GPU) | Auto-revert |
-|---|---|---|---|
-| `<T>` (55–95°C / 131–203°F) | `≤ T` | `T-6°C→15%`, `T-3°C→45%`, `T→100%` | `min(48°C, T-10°C)` |
-| `silent` (`quiet`) | `≤ 90°C` | `84°C→15%`, `87°C→45%`, `90°C→100%` (`autoHook` off) | ≤ 50°C |
-| `balanced` (default) | `≤ 80°C` | `74°C→15%`, `77°C→45%`, `80°C→100%` | ≤ 48°C |
-| `llm-serve` (`llm`) | `≤ 75°C` | `69°C→15%`, `72°C→45%`, `75°C→100%` | ≤ 48°C |
-| `max-cool` (`max`) | `≤ 65°C` | `59°C→15%`, `62°C→45%`, `65°C→100%` | ≤ 48°C |
-| `off` | OFF | OFF (session control disabled) | — |
-
-*Cooling activates when **either** CPU or GPU crosses a threshold (`OR`), stays completely silent when below the curve, and auto-reverts only when **both** CPU and GPU cool down (`AND`).*
+- **Default (`80°C`)**: silent below `74°C` → `74°C→15%` → `77°C→45%` → `80°C→100%` → auto-revert `≤ 48°C`
+- **Any cap `<T>`**: `T-6°C→15%` → `T-3°C→45%` → `T→100%` → auto-revert `min(48°C, T-10°C)`
+- *Cooling activates when **either** CPU or GPU crosses a threshold (`OR`), stays silent when cool, and auto-reverts only when **both** cool down (`AND`). For custom curves, edit `~/.pi/agent/thermocap.json`.*
 
 ### Interactive Slash Commands (`/thcap`)
 
@@ -119,7 +109,7 @@ The Pi footer stays visible by default (toggle on/off with `/thcap bar`) so you 
 | `◦ 0rpm \| CPU 42°C·GPU 44°C \| off` | Session cap disabled (`/thcap off`) |
 
 ### LLM Tool (`thermocap`)
-Models running inside Pi can call `thermocap` with actions: `status`, `set` (`cap` or `policy`), `off` (session-scoped, multi-worker safe; disable via `"aiControl": false` in `~/.pi/agent/thermocap.json`).
+Models running inside Pi can call `thermocap` with actions: `status`, `set` (`cap`), `off` (session-scoped, multi-worker safe; disable via `"aiControl": false` in `~/.pi/agent/thermocap.json`).
 
 ---
 

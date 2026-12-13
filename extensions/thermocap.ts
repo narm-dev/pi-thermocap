@@ -151,11 +151,11 @@ function shortLeaseLabel(id: string): string {
 }
 
 export default function thermocapExtension(pi: PiExtensionAPI) {
-  // Register native Pi CLI flag: `pi --thermocap 80`, `pi --thermocap llm-serve`, or `pi --thermocap off`
+  // Register native Pi CLI flag: `pi --thermocap 80` or `pi --thermocap off`
   pi.registerFlag?.("thermocap", {
     type: "string",
     description:
-      "Thermocap temperature cap for this session: <cap> in current unit (e.g. 80), thermal policy (silent, balanced, llm-serve, max-cool, off), or JSON",
+      "Thermocap temperature cap for this session: <55-95> in current unit (e.g. 80) or 'off'",
   });
 
   // Keep persisted baseConfig strictly separate from temporary session policy overlays
@@ -229,11 +229,9 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     const revertText = formatTemp(config.thermalAuto?.autoRevertBelowC ?? 48, unit, 0);
 
     const msg =
-      parsed?.kind === "policy" && Number.isFinite(parsed.capC)
+      Number.isFinite(parsed?.capC)
         ? `[thermocap] Keep ≤${formatTemp(parsed.capC, unit, 0)} (CPU/GPU): ramps ${fmtSteps(config.thermalAuto?.gpuSteps)} | auto-revert ≤${revertText}`
-        : parsed?.kind === "policy" && config.thermalAuto?.enabled
-          ? `[thermocap] Policy ${applied.label}: GPU ${fmtSteps(config.thermalAuto.gpuSteps)} | CPU ${fmtSteps(config.thermalAuto.cpuSteps)} | auto-revert ≤${revertText}`
-          : `[thermocap] Applied ${source} policy: ${applied.label}`;
+        : `[thermocap] Applied ${source}: ${applied.label}`;
     ctx?.ui?.notify?.(msg, "info");
     return { ok: true, label: applied.label };
   }
@@ -495,7 +493,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
     description:
       "Read live CPU/GPU temperatures & set a temperature cap (thermocap) to prevent thermal throttling " +
       "during LLM serving, builds, tests, Docker jobs, or video encoding. " +
-      "Call with action='set' (cap in current unit, e.g. 80, or policy silent/balanced/llm-serve/max-cool) " +
+      "Call with action='set' and cap (55-95°C / 131-203°F in current unit, e.g. 80) " +
       "to keep CPU & GPU below the target temperature automatically; fans stay silent when cool. " +
       "Call with action='off' to turn off this session's cap safely without affecting other workers.",
     parameters: {
@@ -507,18 +505,13 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
           enum: ["status", "set", "off"],
           description:
             "'status' reads live Fan RPM + CPU/GPU temperatures; " +
-            "'set' applies a session temperature cap or thermal policy; " +
+            "'set' applies a session temperature cap; " +
             "'off' turns off this session's thermal cap and releases only this session's leases.",
         },
         cap: {
           type: "number",
           description:
             "Target maximum temperature cap in the configured display unit (e.g. 80 for °C, 176 for °F; clamped to 55-95°C) for action='set'.",
-        },
-        policy: {
-          type: "string",
-          description:
-            "Thermal policy or target temperature string for action='set' (e.g. '80', 'silent', 'balanced', 'llm-serve', 'max-cool', 'off', or JSON).",
         },
       },
       required: ["action"],
@@ -558,12 +551,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
         }
 
         if (action === "set") {
-          const spec =
-            params.cap !== undefined
-              ? String(params.cap)
-              : params.policy
-                ? String(params.policy)
-                : "";
+          const spec = params.cap !== undefined ? String(params.cap) : "";
           const res = applySessionSpec(spec, ctx, "thermocap");
           pollOnce(ctx);
           return {

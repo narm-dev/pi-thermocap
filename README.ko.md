@@ -15,7 +15,7 @@
 - **크로스플랫폼 백엔드 추상화**: OS 무관 코어(`lib/thermocap-core.mjs`)와 하드웨어 드라이버(`lib/backends/darwin-smc.mjs`)를 분리해, 추후 Linux(`hwmon`)·Windows(`NVML`/브릿지) 백엔드를 쉽게 추가할 수 있는 구조입니다.
 - **Apple Silicon M1~M6 (`Ftst` 언락)**: M4 Pro(`Mac16,7`) 실기기 검증 완료 — 0 RPM `system` 모드(Mode 3) 해제 및 종료/`auto` 시 macOS 기본 제어 복구.
 - **`exelban/stats`와 동일한 CPU / GPU 온도**: 칩 세대(M1~M6)를 자동 감지해 `Stats`와 동일한 코어 평균 온도 및 **1초 갱신 주기**로 동작합니다.
-- **Pi 네이티브 `--thermocap` 플래그**: 클로드(Claude Code)·Codex 같은 바깥 LLM이 `pi`를 호출할 때 글로벌 설정을 건드리지 않고 세션 한정 목표 온도·정책(`--thermocap 80`, `--thermocap llm-serve`, `--thermocap off`, JSON)을 바로 넘길 수 있습니다.
+- **Pi 네이티브 `--thermocap` 플래그**: 클로드(Claude Code)·Codex 같은 바깥 LLM이 `pi`를 호출할 때 글로벌 설정을 건드리지 않고 세션 한정 목표 온도(`--thermocap 80` 또는 `--thermocap off`)를 바로 넘길 수 있습니다.
 - **Pi 하단 상태바**: `◦ 0rpm | CPU 42°C·GPU 44°C | auto ≤80°C` (브레일 스피너 `⠋⠙⠹⠸⠼⠴⠦⠧` + 실시간 RPM, `auto` vs 개입 `cap(%)` + 상한 표시, 섭씨/화씨 전환 및 `/thcap bar` 토글 지원).
 - **2중 하드웨어 고열 안전장치**: 고온에서 냉각이 부족해지는 사고를 원천 차단(`80°C↑→최소 70%`, `90°C↑/피크 98°C↑→강제 100%`)하고, 쓰기 실패 시 즉시 `auto`로 롤백합니다.
 - **다중 에이전트 리스 중재 & 크래시 안전 워치독**: 여러 모델·터미널이 동시에 써도 원자적 파일 락(`~/Library/Caches/thermocap/state.json`)으로 안전하게 공유되며, Pi 종료·강제 종료 시 자동으로 `auto` 복귀합니다.
@@ -64,7 +64,7 @@ thcap doctor
 `pi` 자체에 네이티브 `--thermocap` 플래그가 등록되어 있어, 바깥 LLM이 `pi`를 호출할 때 `--mode json` 출력을 전혀 건드리지 않고 그 세션에만 적용할 목표 온도 상한을 지정할 수 있습니다:
 
 ```bash
-# 숫자만 쓰면 설정된 기본 단위(°C / °F)의 목표 상한 온도로 자동 방어
+# 목표 상한 온도 지정 (설정된 단위 기준 55~95°C / 131~203°F; 기본 80°C)
 pi --provider splash \
    --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL \
    --thinking high \
@@ -72,29 +72,19 @@ pi --provider splash \
    --mode json \
    -p "<프롬프트>"
 
-# 온도 커브 정책 이름: silent | balanced | llm-serve | max-cool | off
-pi --provider splash --model ... --thermocap llm-serve --mode json -p "<프롬프트>"
-
-# 커스텀 JSON 온도 커브 인라인 지정
-pi --provider splash --model ... --thermocap '{"gpu":"65:80,75:100","revert":48}' --mode json -p "<프롬프트>"
+# 이 세션만 상한 제어 끄기
+pi --provider splash --model ... --thermocap off --mode json -p "<프롬프트>"
 ```
 
 `pi` 세션이 종료되면 해당 세션이 소유한 리스만 즉시 해제되며, 다른 에이전트 리스가 없으면 바로 OS `auto`로 복귀합니다.
 
-### 목표 상한 온도 및 내장 정책
+### 냉각 커브 (`55~95°C` / `131~203°F`, 기본 `80°C`)
 
-모든 상한 온도와 내장 정책은 CPU·GPU 공통 부드러운 연속 커브(`T-6°C→15%` → `T-3°C→45%` → `T→100%`, 5% 단위, EMA 스파이크 필터링, `5°C` 히스테리시스, `1°C` 하강 데드밴드, 상향 `+10%/3초` · 하향 `-5%/8초` · 종료 대기 `15초`)로 통일되어 동작합니다:
+모든 목표 상한 온도 `<T>`는 CPU·GPU 공통 부드러운 연속 커브(`T-6°C→15%` → `T-3°C→45%` → `T→100%`, 5% 단위, EMA 스파이크 필터링, `5°C` 히스테리시스, `1°C` 하강 데드밴드, 상향 `+10%/3초` · 하향 `-5%/8초` · 종료 대기 `15초`)로 동작합니다:
 
-| `--thermocap` / `/thcap` 값 | 목표 상한 | 부드러운 냉각 커브 (CPU · GPU 공통) | 자동 복귀 |
-|---|---|---|---|
-| `<T>` (55~95°C / 131~203°F) | `≤ T` | `T-6°C→15%`, `T-3°C→45%`, `T→100%` | `min(48°C, T-10°C)` |
-| `silent` (`quiet`) | `≤ 90°C` | `84°C→15%`, `87°C→45%`, `90°C→100%` (`autoHook` 꺼짐) | ≤ 50°C |
-| `balanced` (기본값) | `≤ 80°C` | `74°C→15%`, `77°C→45%`, `80°C→100%` | ≤ 48°C |
-| `llm-serve` (`llm`) | `≤ 75°C` | `69°C→15%`, `72°C→45%`, `75°C→100%` | ≤ 48°C |
-| `max-cool` (`max`) | `≤ 65°C` | `59°C→15%`, `62°C→45%`, `65°C→100%` | ≤ 48°C |
-| `off` | OFF | OFF (세션 제어 끔) | — |
-
-*냉각은 CPU·GPU **둘 중 하나라도** 기준을 넘으면 시작(`OR`), 평소 온도가 낮을 땐 무소음 유지, 자동 복귀는 **둘 다** 식었을 때만 실행(`AND`)됩니다.*
+- **기본값 (`80°C`)**: `74°C` 미만 무소음 → `74°C→15%` → `77°C→45%` → `80°C→100%` → 자동 복귀 `≤ 48°C`
+- **임의 상한 `<T>`**: `T-6°C→15%` → `T-3°C→45%` → `T→100%` → 자동 복귀 `min(48°C, T-10°C)`
+- *냉각은 CPU·GPU **둘 중 하나라도** 기준을 넘으면 시작(`OR`), 평소엔 무소음 유지, 자동 복귀는 **둘 다** 식었을 때만 실행(`AND`)됩니다. 세밀한 커스텀 커브가 필요하면 `~/.pi/agent/thermocap.json`에서 조정할 수 있습니다.*
 
 ### Pi 내부 슬래시 커맨드 (`/thcap`)
 
@@ -119,7 +109,7 @@ Pi 하단 상태바는 기본적으로 항상 표시되며(`/thcap bar`로 켜�
 | `◦ 0rpm \| CPU 42°C·GPU 44°C \| off` | 세션 상한 해제됨 (`/thcap off`) |
 
 ### LLM 툴 (`thermocap`)
-Pi 안의 모델이 `thermocap` 툴(`status`, `set`, `off`)을 직접 호출할 수 있습니다 (`off`는 자기 세션만 안전하게 해제, `~/.pi/agent/thermocap.json`의 `"aiControl": false`로 차단 가능).
+Pi 안의 모델이 `thermocap` 툴(`status`, `set` (`cap`), `off`)을 직접 호출할 수 있습니다 (`off`는 자기 세션만 안전하게 해제, `~/.pi/agent/thermocap.json`의 `"aiControl": false`로 차단 가능).
 
 ---
 
