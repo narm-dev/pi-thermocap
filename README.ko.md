@@ -2,15 +2,15 @@
 
 [English](./README.md)
 
-로컬 LLM 서빙이나 무거운 빌드 시 **목표 상한 온도(Thermo + Cap)를 자동 방어**하는 초경량 CLI(`thcap`) + **[Pi 하네스](https://pi.dev) 플러그인(`pi-thermocap`)**입니다.
+**설정한 온도를 넘지 않도록(Thermo + Cap) 팬을 조절하는 [Pi 하네스](https://pi.dev) 플러그인**입니다. Pi 밖의 다른 에이전트나 터미널에서도 쓸 수 있도록 **초경량 CLI(`thcap`)**를 함께 제공합니다.
 
-`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash`, `xcodebuild`, `cargo`, `docker` 실행 중 목표 상한 온도(`thcap 80`, `pi --thermocap 80`)만 지정해 두면, 평소엔 조용히 유지하다가 온도가 올라갈 때만 팬을 단계적으로 올려 발열 쓰로틀링을 막아줍니다.
+`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash`, `xcodebuild`, `cargo`, `docker` 실행 중 상한 온도(`pi --thermocap 80`, `/thcap 80`, `thcap 80`)만 지정해 두면, 평소엔 조용히 유지하다가 온도가 올라갈 때만 팬을 단계적으로 올려 발열 쓰로틀링을 막아줍니다.
 
 ---
 
 ## 주요 특징
 
-- **오직 목표 상한 온도(Thermocap)에 집중**: 수동 `%` 속도나 RPM 설정 없이 목표 온도만 지정(`thcap 80`, `thcap run 80 -- ...`, `pi --thermocap 80`, `/thcap 80`)하면, EMA 스파이크 필터링과 5% 단위 부드러운 연속 램프(`T-6°C→15%` ~ `T→100%`)로 조용히 대응하고 식으면 OS `auto`로 복귀합니다.
+- **오직 상한 온도(Thermocap)에만 집중**: 수동 `%` 속도나 RPM 설정 없이 상한 온도만 지정(`pi --thermocap 80`, `/thcap 80`, `thcap 80`, `thcap run 80 -- ...`)하면, EMA 스파이크 필터링과 5% 단위 부드러운 연속 램프(`T-6°C→15%` ~ `T→100%`)로 조용히 대응하고 식으면 OS `auto`로 복귀합니다.
 - **상주 데몬 0개 · 외부 의존성 0개**: macOS에서는 포함된 Swift 소스(`native/thermocap_smc.swift`)를 로컬 맥에서 직접 컴파일(`/Library/PrivilegedHelperTools/thermocap-smc`, 약 170KB)하고 `/etc/sudoers.d/thermocap-smc` 1줄만 허용합니다.
 - **크로스플랫폼 백엔드 추상화**: OS 무관 코어(`lib/thermocap-core.mjs`)와 하드웨어 드라이버(`lib/backends/darwin-smc.mjs`)를 분리해, 추후 Linux(`hwmon`)·Windows(`NVML`/브릿지) 백엔드를 쉽게 추가할 수 있는 구조입니다.
 - **Apple Silicon M1~M6 (`Ftst` 언락)**: M4 Pro(`Mac16,7`) 실기기 검증 완료 — 0 RPM `system` 모드(Mode 3) 해제 및 종료/`auto` 시 macOS 기본 제어 복구.
@@ -67,7 +67,7 @@ thcap doctor
 `pi` 자체에 네이티브 `--thermocap` 플래그가 등록되어 있어, 바깥 LLM이 `pi`를 호출할 때 `--mode json` 출력을 전혀 건드리지 않고 그 세션에만 적용할 목표 온도 상한을 지정할 수 있습니다:
 
 ```bash
-# 목표 상한 온도 지정 (설정된 단위 기준 55~95°C / 131~203°F; 기본 80°C)
+# 상한 온도 지정 (설정된 단위 기준 55~95°C / 131~203°F; 기본 80°C)
 pi --provider splash \
    --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL \
    --thinking high \
@@ -83,7 +83,7 @@ pi --provider splash --model ... --thermocap off --mode json -p "<프롬프트>"
 
 ### 냉각 커브 (`55~95°C` / `131~203°F`, 기본 `80°C`)
 
-모든 목표 상한 온도 `<T>`는 CPU·GPU 공통 부드러운 연속 커브(`T-6°C→15%` → `T-3°C→45%` → `T→100%`, 5% 단위, EMA 스파이크 필터링, `5°C` 히스테리시스, `1°C` 하강 데드밴드, 상향 `+10%/3초` · 하향 `-5%/8초` · 종료 대기 `15초`)로 동작합니다:
+설정한 상한 온도 `<T>`는 CPU·GPU 공통 부드러운 연속 커브(`T-6°C→15%` → `T-3°C→45%` → `T→100%`, 5% 단위, EMA 스파이크 필터링, `5°C` 히스테리시스, `1°C` 하강 데드밴드, 상향 `+10%/3초` · 하향 `-5%/8초` · 종료 대기 `15초`)로 동작합니다:
 
 - **기본값 (`80°C`)**: `74°C` 미만 무소음 → `74°C→15%` → `77°C→45%` → `80°C→100%` → 자동 복귀 `≤ 48°C`
 - **임의 상한 `<T>`**: `T-6°C→15%` → `T-3°C→45%` → `T→100%` → 자동 복귀 `min(48°C, T-10°C)`
@@ -93,7 +93,7 @@ pi --provider splash --model ... --thermocap off --mode json -p "<프롬프트>"
 
 | 명령어 | 설명 |
 |---|---|
-| `/thcap <상한온도>` (예: `/thcap 80`) | 현재 설정 단위 기준 목표 상한 온도 자동 방어 (55~95°C / 131~203°F) |
+| `/thcap <상한온도>` (예: `/thcap 80`) | 설정한 온도 이하로 CPU/GPU 유지 (현재 단위 기준, 55~95°C / 131~203°F) |
 | `/thcap off` (`--all`) | 현재 세션 상한 끄기 (멀티 워커 안전; `--all`은 전체 워커 초기화) |
 | `/thcap` 또는 `/thcap status` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 및 제어 상태(`active:`) 확인 |
 | `/thcap bar` (`on` \| `off`) | 하단 상태바 보이기/숨기기 토글 (설정 저장) |
@@ -108,7 +108,7 @@ Pi 하단 상태바는 기본적으로 항상 표시되며(`/thcap bar`로 켜�
 |---|---|
 | `◦ 0rpm \| CPU 42°C·GPU 44°C \| auto ≤80°C` | 팬 정지(`◦`), OS 자동 제어, `≤80°C` 상한 대기 중 |
 | `⠋ 1400rpm \| CPU 47°C·GPU 50°C \| auto ≤80°C` | macOS 자체 판단으로 팬 회전 중(브레일 스피너 `⠋⠙⠹⠸⠼⠴⠦⠧`), thermocap 개입 없음 |
-| `⠸ 3551rpm \| CPU 76°C·GPU 77°C \| cap(55%) ≤80°C` | thermocap이 `≤80°C` 상한 방어를 위해 `55%`로 능동 냉각 중 |
+| `⠸ 3551rpm \| CPU 76°C·GPU 77°C \| cap(55%) ≤80°C` | thermocap이 `≤80°C` 이하 유지를 위해 `55%`로 능동 냉각 중 |
 | `◦ 0rpm \| CPU 42°C·GPU 44°C \| off` | 세션 상한 해제됨 (`/thcap off`) |
 
 ### LLM 툴 (`thermocap`)
@@ -122,8 +122,8 @@ Pi 안의 모델이 `thermocap` 툴(`status`, `set` (`cap`), `off`)을 직접 �
 
 | 명령어 | 설명 |
 |---|---|
-| `thcap <상한온도> [옵션]` | 목표 상한 온도 방어 (현재 단위 기준, 55~95°C; 기본 TTL `600초`) |
-| `thcap run [<상한온도>] [실행 옵션] -- <명령어...>` | 명령 실행 중 목표 온도 상한 방어 (생략 시 기본 `80°C`) + 실행 중 TTL 자동 연장 + 종료 시 자동 해제 |
+| `thcap <상한온도> [옵션]` | 설정한 상한 온도 이하로 유지 (현재 단위 기준, 55~95°C; 기본 TTL `600초`) |
+| `thcap run [<상한온도>] [실행 옵션] -- <명령어...>` | 명령 실행 중 상한 온도 이하로 유지 (생략 시 기본 `80°C`) + 실행 중 TTL 자동 연장 + 종료 시 자동 해제 |
 | `thcap off [--json]` | 모든 활성 상한 해제 및 즉시 OS 자동 제어 복귀 |
 | `thcap` 또는 `thcap status [--json]` | 팬 RPM, CPU/GPU 평균 온도, 활성 상한 조회 (읽기 전용, `sudo` 불필요) |
 | `thcap doctor [--json]` | 플랫폼 백엔드, 센서, 네이티브 헬퍼 버전, 팬 쓰기 권한 자가진단 |
@@ -134,13 +134,13 @@ Pi 안의 모델이 `thermocap` 툴(`status`, `set` (`cap`), `off`)을 직접 �
 - **실행 옵션 (`[실행 옵션]`):** `[--ttl <초>]` (기본 `900`), `[--cooldown <초>]` (0~300, 기본 `30`), `[--reason <텍스트>]`
 
 ```bash
-# 1) 로컬 LLM 실행 중 CPU/GPU 80°C 상한 방어 (멀티 워커 안전, 종료 후 자동 해제)
+# 1) 로컬 LLM 실행 중 CPU/GPU 80°C 이하 유지 (멀티 워커 안전, 종료 후 자동 해제)
 thcap run 80 --cooldown 45 -- ollama run qwen2.5:32b
 
 # 2) 기본 상한 온도(80°C)로 무거운 빌드 감싸기
 thcap run -- cargo build --release
 
-# 3) 단독 목표 온도 상한 설정 (74°C 미만 무소음 → 15%~100% 부드러운 연속 램프, TTL 후 자동 만료)
+# 3) 단독 상한 온도 설정 (74°C 미만 무소음 → 15%~100% 부드러운 연속 램프, TTL 후 자동 만료)
 thcap 80 --ttl 600 --reason "mlx_lm"
 
 # 4) 현재 상태 + CPU/GPU 온도 JSON 조회 (읽기 전용, sudo 불필요)

@@ -2,15 +2,15 @@
 
 [한국어](./README.ko.md)
 
-Lightweight **CPU/GPU thermal cap monitor & automatic cooling controller** — packaged as both a standalone CLI (`thcap`) for any AI model/agent and a native **[Pi coding agent](https://pi.dev)** plugin (`pi-thermocap`).
+A **[Pi coding agent](https://pi.dev) plugin that adjusts your fans to keep CPU/GPU below the temperature you set** (Thermo + Cap). It also ships a **lightweight standalone CLI (`thcap`)** so any other agent or terminal can use it.
 
-Built for local LLM serving (`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash`) and heavy builds (`xcodebuild`, `cargo`, `docker`) so you can simply declare a **target temperature ceiling** (`thcap 80`, `pi --thermocap 80`) — fans stay completely silent while cool and ramp automatically before thermal throttling hits.
+Built for local LLM serving (`ollama`, `mlx_lm`, `llama-server`, `vllm`, `splash`) and heavy builds (`xcodebuild`, `cargo`, `docker`) so you can simply declare a **temperature cap** (`pi --thermocap 80`, `/thcap 80`, `thcap 80`) — fans stay completely silent while cool and ramp automatically before thermal throttling hits.
 
 ---
 
 ## Features
 
-- **Focused purely on temperature caps**: no manual fan percentages or RPM tweaking — just pass your target temperature (`thcap 80`, `thcap run 80 -- ...`, `pi --thermocap 80`, `/thcap 80`) and Thermocap smoothly glides cooling (`T-6°C→15%` to `T→100%` in 5% increments, with EMA spike filtering & ramp-down hold) and reverts to OS `auto` once cooled.
+- **Focused purely on temperature caps**: no manual fan percentages or RPM tweaking — just set your temperature cap (`pi --thermocap 80`, `/thcap 80`, `thcap 80`, `thcap run 80 -- ...`) and Thermocap smoothly glides cooling (`T-6°C→15%` to `T→100%` in 5% increments, with EMA spike filtering & ramp-down hold) and reverts to OS `auto` once cooled.
 - **Zero background daemons, zero runtime dependencies**: on macOS, compiles a ~170 KB native Swift AppleSMC helper (`/Library/PrivilegedHelperTools/thermocap-smc`) locally using built-in `swiftc` + `IOKit`.
 - **Pluggable hardware backend architecture**: OS-agnostic core (`lib/thermocap-core.mjs`) separated from platform drivers (`lib/backends/darwin-smc.mjs`), ready for future Linux (`hwmon`) and Windows (`NVML` / bridge) backends.
 - **Apple Silicon M1–M6 (`Ftst` unlock)**: tested on MacBook Pro M4 Pro (`Mac16,7`), waking cleanly from 0 RPM `system` mode (Mode 3) and restoring native macOS control on exit/`auto`.

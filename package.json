@@ -1,7 +1,7 @@
 {
   "name": "pi-thermocap",
   "version": "0.1.2",
-  "description": "Thermocap: lightweight CPU/GPU thermal cap CLI (`thcap`) + Pi coding agent plugin (zero daemon, zero dependencies)",
+  "description": "Pi coding agent plugin & CLI (thcap) that adjusts macOS fans to keep CPU/GPU below your temperature cap (zero daemon, zero dependencies)",
   "type": "module",
   "os": [
     "darwin"
