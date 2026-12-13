@@ -804,7 +804,7 @@ export default function thermocapExtension(pi: PiExtensionAPI) {
         const verTag = res.version ? ` v${res.version}` : "";
         const smcTag = res.helperVersion ? ` | smc ${res.helperVersion}` : "";
         const outdatedLine = res.helperOutdated
-          ? `\n  helper: outdated (expected ${res.expectedHelperVersion}) — run 'sudo thcap setup'`
+          ? `\n  helper: outdated (expected ${res.expectedHelperVersion}) — run '/thcap setup' or 'sudo npx -y pi-thermocap setup'`
           : "";
         notify(
           `[thermocap${verTag}${smcTag}] cap=${capLabel} | target=${res.effectiveTarget} | CPU ${formatTemp(t.cpuTempC, config.tempUnit, 1)} | GPU ${formatTemp(t.gpuTempC, config.tempUnit, 1)}\n` +
