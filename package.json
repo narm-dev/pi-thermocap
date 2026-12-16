@@ -62,11 +62,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/narm-dev/pi-thermocap.git"
+    "url": "git+https://github.com/narmahn/pi-thermocap.git"
   },
-  "homepage": "https://github.com/narm-dev/pi-thermocap#readme",
+  "homepage": "https://github.com/narmahn/pi-thermocap#readme",
   "bugs": {
-    "url": "https://github.com/narm-dev/pi-thermocap/issues"
+    "url": "https://github.com/narmahn/pi-thermocap/issues"
   },
   "license": "MIT"
 }
